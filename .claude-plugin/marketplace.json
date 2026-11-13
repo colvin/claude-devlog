@@ -1,0 +1,14 @@
+{
+  "name": "devlog-local",
+  "description": "Personal Claude Code plugins",
+  "owner": {
+    "name": "colvin"
+  },
+  "plugins": [
+    {
+      "name": "devlog",
+      "source": "./plugins/devlog",
+      "description": "Track ticket context: resume points, todos, questions, follow-ups, ideas, reviews"
+    }
+  ]
+}

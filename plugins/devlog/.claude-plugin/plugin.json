@@ -1,0 +1,5 @@
+{
+  "name": "devlog",
+  "version": "0.1.0",
+  "description": "Development assistant that tracks ticket context across sessions and machines"
+}
