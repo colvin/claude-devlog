@@ -216,12 +216,16 @@ sync_blocker() {
   fi
 }
 
+# Commit everything in DEVLOG. Sets COMMITTED=yes when a commit was made.
+COMMITTED=""
 commit_all() {
   local msg="${1:-devlog: update ($(host))}"
+  COMMITTED=""
   is_repo || return 0
   g add -A >/dev/null 2>&1 || return 1
   if ! g diff --cached --quiet 2>/dev/null; then
     g commit -q -m "$msg" >/dev/null 2>&1 || { echo "commit failed in $DEVLOG"; return 1; }
+    COMMITTED=yes
   fi
 }
 
@@ -242,16 +246,40 @@ push() {
   g push -q origin HEAD >/dev/null 2>&1 || { echo "push failed"; return 1; }
 }
 
-# One-line sync status for the current workspace (DEVLOG).
+# Does HEAD have commits that origin/<current branch> lacks (or does that branch not exist on origin yet)?
+has_unpushed() {
+  local branch
+  branch=$(g rev-parse --abbrev-ref HEAD 2>/dev/null) || return 1
+  g rev-parse --verify -q HEAD >/dev/null 2>&1 || return 1
+  g rev-parse --verify -q "origin/$branch" >/dev/null 2>&1 || return 0
+  [ "$(g rev-list --count "origin/$branch..HEAD" 2>/dev/null)" != 0 ]
+}
+
+# One-line sync status for the current workspace (DEVLOG). What happened, as a comma list:
+#   sync: up to date with origin | sync: committed, pulled, pushed (any non-empty subset, in that order)
+#   [committed; ]sync skipped: <why>
+#   sync: [<what happened>; ]<error>
+# cmd_hook_end relies on success lines matching sync_ok.
 sync_one() {
-  local blocker err
+  local blocker err done="" before
   if ! is_repo; then echo "sync skipped: no git repo at $DEVLOG"; return 1; fi
   commit_all "${1:-}" || return 1
+  [ -n "$COMMITTED" ] && done="committed"
   blocker=$(sync_blocker)
-  if [ -n "$blocker" ]; then echo "sync skipped: $blocker"; return 0; fi
-  err=$(pull) || { echo "sync: $err"; return 1; }
-  err=$(push) || { echo "sync: pulled, $err"; return 1; }
-  echo "sync: up to date with origin"
+  if [ -n "$blocker" ]; then echo "${done:+$done; }sync skipped: $blocker"; return 0; fi
+  before=$(g rev-parse -q --verify HEAD 2>/dev/null)
+  err=$(pull) || { echo "sync: ${done:+$done; }$err"; return 1; }
+  [ "$(g rev-parse -q --verify HEAD 2>/dev/null)" != "$before" ] && done="${done:+$done, }pulled"
+  if has_unpushed; then
+    err=$(push) || { echo "sync: ${done:+$done; }$err"; return 1; }
+    done="${done:+$done, }pushed"
+  fi
+  echo "sync: ${done:-up to date with origin}"
+}
+
+# Is this sync line a success (nothing to report)?
+sync_ok() {
+  printf '%s\n' "$1" | grep -Eqx 'sync: (up to date with origin|(committed|pulled|pushed)(, (committed|pulled|pushed))*)'
 }
 
 # Sync every workspace. Single mode prints one bare line; multi mode prefixes each line with the workspace name.
@@ -588,8 +616,8 @@ cmd_hook_end() {
   [ -f "$log" ] || return 0
   if [ "$(ws_mode)" = multi ]; then status=$(printf '%s\n' "$status" | sed -n "s/^$WS: //p"); fi
   case "$status" in
-    "sync: up to date"* | *"no origin"* | "") ;;
-    *) echo "$status" >>"$log"; commit_all "devlog: session end ($(host))" ;;
+    *"no origin"* | "") ;;
+    *) sync_ok "$status" || { echo "$status" >>"$log"; commit_all "devlog: session end ($(host))"; } ;;
   esac
   return 0
 }

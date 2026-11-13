@@ -151,9 +151,17 @@ only when **both** hold:
 1. that repo has an `origin` remote, and
 2. `1.1.1.1` answers a ping within 2 seconds.
 
-Otherwise its sync line (prefixed with the workspace name when there are several) says why it was skipped (`no origin remote`, `offline`), and the commits wait for the next
-sync. At session end, skips and failures other than a missing `origin` (which is normal for a local-only setup) are
-also noted in the ticket's `log.md`.
+Each workspace gets one sync line (prefixed with the workspace name when there are several) saying what happened:
+
+| Line | Meaning |
+|---|---|
+| `sync: up to date with origin` | Nothing to commit, pull or push. |
+| `sync: committed, pulled, pushed` | Whichever of these happened, in that order (e.g. `sync: committed, pushed`, `sync: pulled`). `pushed` alone means earlier local commits went up. |
+| `sync skipped: no origin remote` / `sync skipped: offline …` | Pull and push skipped; prefixed `committed; ` when a local commit was made. The commits wait for the next sync. |
+| `sync: [committed; ]fetch failed` / `push failed` / `rebase … conflicted …` | A failure; local commits are kept. |
+
+At session end, skips and failures other than a missing `origin` (which is normal for a local-only setup) are also
+noted in the ticket's `log.md`.
 
 Pull is fetch + rebase. If the rebase conflicts, it's aborted, the local commit is kept, and the sync line says so;
 resolve by hand in the data repo (`git pull --rebase`, fix, `git rebase --continue`). `log.md` and `inbox.md` use
@@ -356,8 +364,8 @@ two commands and nothing is lost except the automatic resume summary and the ses
 | No resume summary at session start | Hooks disabled in this repo, or the branch has no ticket key. Run `/devlog:ticket`. |
 | Mentions aren't being captured | Persona not on: `/output-style devlog:assistant`. Or the phrasing was ambiguous; use a prefix. |
 | Permission prompt on every capture | Add the `permissions` lines for your data and scratch paths. |
-| `sync skipped: no origin remote` | Expected until you add a remote. |
-| `sync skipped: offline` | 1.1.1.1 didn't answer (offline, or ICMP blocked). Commits are kept; next sync pushes. |
+| `[committed; ]sync skipped: no origin remote` | Expected until you add a remote. |
+| `[committed; ]sync skipped: offline` | 1.1.1.1 didn't answer (offline, or ICMP blocked). Commits are kept; next sync pushes. |
 | `rebase … conflicted` | Two machines edited the same lines. Resolve in the data repo by hand, then `/devlog:sync`. |
 | `No devlog repo found` / `sync skipped: no git repo at …` | A workspace (or `DEVLOG_DIR`) points somewhere without a git repo. Check `devlog.sh config`; clone it there, or `devlog.sh workspace add` a new path to create one. |
 | A ticket landed in the wrong workspace | Its prefix isn't listed where you expected. `devlog.sh workspace for <KEY>` shows the routing; `devlog.sh workspace prefixes <name> …` fixes it. Move the existing ticket directory and its `index.md` line by hand. |
