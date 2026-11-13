@@ -206,6 +206,23 @@ The plugin repo's location isn't a devlog setting: Claude Code finds the plugin 
 The `permissions` part stops a prompt on every capture; leave it out to approve writes one by one. If you move the
 data or scratch directory, update these paths too.
 
+Merging means adding these keys alongside what's already in the file. Keep existing marketplaces and plugins, and if
+`permissions` already exists, add to its arrays rather than replacing them. A file that isn't valid JSON is ignored
+entirely, which disables every user-level setting and plugin, so check it after saving:
+
+```
+jq . ~/.claude/settings.json > /dev/null && echo valid
+```
+
+Per machine:
+
+- `path` is the absolute location of the plugin repo on that machine (e.g. `/Users/<you>/src/claude-devlog` on macOS,
+  `/home/<you>/src/claude-devlog` on Linux). Use the full path rather than `~`.
+- The `~/...` permission paths work unchanged on both systems. They must match `DEVLOG_DIR` and `DEVLOG_SCRATCH` if
+  you changed those.
+
+Start a new session afterwards; `/devlog:help` is a quick check that the plugin loaded.
+
 The plugin loads in place from that directory: edits to it take effect at the next session start or after
 `/reload-plugins`.
 
