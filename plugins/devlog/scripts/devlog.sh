@@ -3,7 +3,12 @@
 # no associative arrays, no sed -i, no GNU-only flags, no jq.
 #
 # Usage: devlog.sh <command> [args]
+#   config                   show effective settings and where each comes from
+#   config get KEY           print one setting (DEVLOG_DIR or DEVLOG_SCRATCH)
+#   config set KEY PATH      record a setting in the config file (does not move anything)
+#   config unset KEY         remove a setting from the config file (back to the default)
 #   dir                      print the devlog data directory
+#   scratch [NAME]           create and print the scratch directory, or a NAME subdirectory of it
 #   ticket [path]            print the ticket key parsed from the git branch at path (default: cwd)
 #   init-ticket KEY [path]   create tickets/KEY from the template if missing; print its directory
 #   commit MESSAGE           commit all devlog changes, if any
@@ -13,11 +18,54 @@
 #                            sync (unless --nosync), then print resume context for KEY (default: branch ticket)
 #   hook-start               SessionStart hook: resume, skipping sync after /clear or compaction
 #   hook-end                 SessionEnd hook: snapshot, commit, push
+#
+# Settings, highest precedence first: environment variable, config file, default.
+#   DEVLOG_DIR      devlog data repo           default: ~/devlog
+#   DEVLOG_SCRATCH  scratch for temporary files default: ${XDG_CACHE_HOME:-~/.cache}/devlog
+# Config file: $DEVLOG_CONFIG, else ${XDG_CONFIG_HOME:-~/.config}/devlog/config, with KEY=value lines.
 
 set -u
 
 PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
-DEVLOG="${DEVLOG_DIR:-$HOME/devlog}"
+CONFIG_FILE="${DEVLOG_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/devlog/config}"
+CONFIG_KEYS="DEVLOG_DIR DEVLOG_SCRATCH"
+
+# Expand a leading ~ (config values are never passed through a shell).
+expand_path() {
+  case "$1" in
+    "~") echo "$HOME" ;;
+    "~/"*) echo "$HOME/${1#??}" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# Last KEY=value line in the config file, with surrounding quotes and whitespace removed. Never sourced.
+config_file_value() {
+  [ -f "$CONFIG_FILE" ] || return 0
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONFIG_FILE" | tail -n 1 |
+    sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
+}
+
+default_for() {
+  case "$1" in
+    DEVLOG_DIR) echo "$HOME/devlog" ;;
+    DEVLOG_SCRATCH) echo "${XDG_CACHE_HOME:-$HOME/.cache}/devlog" ;;
+  esac
+}
+
+# Print "<source>|<value>" for KEY, where source is env, config or default.
+resolve() {
+  local env_val="" file_val
+  eval "env_val=\${$1:-}"
+  if [ -n "$env_val" ]; then echo "env|$(expand_path "$env_val")"; return; fi
+  file_val=$(config_file_value "$1")
+  if [ -n "$file_val" ]; then echo "config|$(expand_path "$file_val")"; return; fi
+  echo "default|$(default_for "$1")"
+}
+
+r=$(resolve DEVLOG_DIR); DEVLOG_SRC="${r%%|*}"; DEVLOG="${r#*|}"
+r=$(resolve DEVLOG_SCRATCH); SCRATCH_SRC="${r%%|*}"; SCRATCH="${r#*|}"
+unset r
 
 # Never let a hook hang on credential or host-key prompts.
 export GIT_TERMINAL_PROMPT=0
@@ -142,6 +190,82 @@ cmd_snapshot() {
   printf '\n## %s — session end (%s)\n%s\n' "$(now)" "$(host)" "$line" >>"$log"
 }
 
+valid_key() {
+  case " $CONFIG_KEYS " in *" $1 "*) return 0 ;; esac
+  echo "unknown setting: $1 (expected one of: $CONFIG_KEYS)" >&2
+  return 1
+}
+
+# Rewrite the config file without KEY, then optionally append KEY=VALUE.
+config_write() {
+  local key="$1" value="${2:-}" dir tmp
+  dir=$(dirname "$CONFIG_FILE")
+  mkdir -p "$dir" || return 1
+  tmp="$dir/.config.$$"
+  if [ -f "$CONFIG_FILE" ]; then
+    grep -v "^[[:space:]]*$key[[:space:]]*=" "$CONFIG_FILE" >"$tmp" || true
+  else
+    printf '# devlog settings (see devlog.sh config). KEY=value, ~ allowed, no shell expansion.\n' >"$tmp"
+  fi
+  [ -n "$value" ] && printf '%s=%s\n' "$key" "$value" >>"$tmp"
+  mv "$tmp" "$CONFIG_FILE"
+}
+
+cmd_config() {
+  local sub="${1:-show}" key value env_val mroot settings
+  case "$sub" in
+    show)
+      echo "Config file:    $CONFIG_FILE$([ -f "$CONFIG_FILE" ] || echo ' (not present)')"
+      printf 'DEVLOG_DIR:     %s (%s)' "$DEVLOG" "$DEVLOG_SRC"
+      if [ -d "$DEVLOG/.git" ]; then
+        if has_origin; then printf ', git repo, origin %s\n' "$(g remote get-url origin)"
+        else echo ", git repo, no origin"; fi
+      else echo ", NOT a git repo"; fi
+      printf 'DEVLOG_SCRATCH: %s (%s)%s\n' "$SCRATCH" "$SCRATCH_SRC" "$([ -d "$SCRATCH" ] || echo ', not created yet')"
+      echo "Plugin root:    $PLUGIN_ROOT"
+      mroot=$(cd "$PLUGIN_ROOT/../.." 2>/dev/null && pwd)
+      if [ -n "$mroot" ] && [ -f "$mroot/.claude-plugin/marketplace.json" ]; then
+        settings="$HOME/.claude/settings.json"
+        if grep -qF "\"$mroot\"" "$settings" 2>/dev/null; then
+          echo "Marketplace:    $mroot (registered in $settings)"
+        else
+          echo "Marketplace:    $mroot (path not found in $settings)"
+        fi
+      fi
+      ;;
+    get)
+      key="${2:-}"; valid_key "$key" || return 2
+      case "$key" in DEVLOG_DIR) echo "$DEVLOG" ;; DEVLOG_SCRATCH) echo "$SCRATCH" ;; esac
+      ;;
+    set)
+      key="${2:-}"; value="${3:-}"; valid_key "$key" || return 2
+      case "$value" in
+        /* | "~" | "~/"*) ;;
+        *) echo "path must be absolute or start with ~/: '$value'" >&2; return 2 ;;
+      esac
+      config_write "$key" "$value" || return 1
+      echo "$key=$value recorded in $CONFIG_FILE"
+      eval "env_val=\${$key:-}"
+      [ -n "$env_val" ] && echo "note: environment variable $key=$env_val is set and takes precedence"
+      return 0
+      ;;
+    unset)
+      key="${2:-}"; valid_key "$key" || return 2
+      [ -f "$CONFIG_FILE" ] && config_write "$key"
+      echo "$key removed from $CONFIG_FILE (default: $(default_for "$key"))"
+      ;;
+    *) echo "usage: devlog.sh config [show | get KEY | set KEY PATH | unset KEY]" >&2; return 2 ;;
+  esac
+}
+
+cmd_scratch() {
+  local name="${1:-}" dir="$SCRATCH"
+  case "$name" in *..*) echo "invalid scratch name: $name" >&2; return 2 ;; esac
+  [ -n "$name" ] && dir="$SCRATCH/$name"
+  mkdir -p "$dir" || return 1
+  echo "$dir"
+}
+
 cmd_hook_start() {
   read_hook_input
   local source cwd
@@ -171,6 +295,7 @@ cmd_resume() {
     return 0
   fi
   echo "Devlog dir: $DEVLOG"
+  echo "Scratch dir: $SCRATCH"
 
   [ -n "$nosync" ] || cmd_sync "devlog: leftover changes ($(host))"
 
@@ -223,7 +348,9 @@ cmd_hook_end() {
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
+  config) cmd_config "$@" ;;
   dir) echo "$DEVLOG" ;;
+  scratch) cmd_scratch "${1:-}" ;;
   ticket) ticket_from_path "${1:-$PWD}" ;;
   init-ticket) [ -n "${1:-}" ] || { echo "usage: devlog.sh init-ticket KEY [path]" >&2; exit 2; }
     cmd_init_ticket "$@" ;;
@@ -234,5 +361,5 @@ case "$cmd" in
   resume) cmd_resume "$@" ;;
   hook-start) cmd_hook_start ;;
   hook-end) cmd_hook_end ;;
-  *) sed -n '2,16p' "$0" >&2; exit 2 ;;
+  *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2 ;;
 esac

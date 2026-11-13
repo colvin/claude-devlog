@@ -1,0 +1,261 @@
+# devlog manual
+
+devlog keeps track of where you are on each ticket so you can put one down and pick it up later, on this machine or
+another, with nothing lost. It records a resume point, todos, open questions, follow-ups and rough ideas, plus a dated
+journal. It assists; it doesn't steer. It never suggests what to do next or nags about open items.
+
+Ask about any of this in a session with `/devlog:help <question>`.
+
+## Contents
+
+1. [Where things live](#where-things-live)
+2. [Quick start](#quick-start)
+3. [A typical day](#a-typical-day)
+4. [Commands](#commands)
+5. [Capturing items](#capturing-items)
+6. [The ticket files](#the-ticket-files)
+7. [Working across machines](#working-across-machines)
+8. [Configuration](#configuration)
+9. [How it works](#how-it-works)
+10. [Troubleshooting](#troubleshooting)
+11. [Not built yet](#not-built-yet)
+
+## Where things live
+
+| What | Default location | Set by |
+|---|---|---|
+| Data repo: tickets, logs, inbox | `~/devlog` | `DEVLOG_DIR` |
+| Scratch: temporary files, safe to delete | `~/.cache/devlog` (`$XDG_CACHE_HOME/devlog`) | `DEVLOG_SCRATCH` |
+| Config file | `~/.config/devlog/config` (`$XDG_CONFIG_HOME/devlog/config`) | `DEVLOG_CONFIG` env var |
+| Plugin repo (this marketplace) | `~/src/claude-devlog` | the `devlog-local` marketplace path in `~/.claude/settings.json` |
+| The plugin itself | `<plugin repo>/plugins/devlog` | |
+
+`/devlog:configure` (or `devlog.sh config`) shows the effective values and where each came from. All three locations
+are per machine; the config file is not synced.
+
+## Quick start
+
+1. Make sure the plugin is enabled (see [Configuration](#registering-the-plugin)), then start a new session.
+2. Turn on the assistant persona: `/output-style devlog:assistant`. Without it the skills still work, but captures
+   from conversation don't happen and Claude behaves like a normal coding assistant.
+3. On a ticket branch (e.g. `EN-5722-normalized-profiles`), run `/devlog:ticket`. The first time, it creates the
+   ticket; after that, it shows where you left off.
+4. Work. Mention todos, questions and ideas as you go (see [Capturing items](#capturing-items)).
+5. When you stop, run `/devlog:park` with an optional note.
+
+## A typical day
+
+**Starting.** Open a session in the repo. If hooks are enabled there, the resume point for the branch's ticket is
+loaded automatically; either way, `/devlog:ticket` shows it with the open items. On a branch with no ticket key, pass
+the key: `/devlog:ticket EN-5731`.
+
+**Working.** Talk normally. When you say "I still need to add the migration", the assistant records it and ends its
+reply with `→ T4 (inferred)`. Prefixes make it explicit: `q: are intervals ever 15-min?` → `→ Q2`. Close items in
+plain words: "the column type is done" → `→ T1 ✓`; "Q2: always hourly" closes it with the answer.
+
+**Asking for work.** "Implement the service wiring" or "analyse how quotes load profiles" goes to a subagent with a
+brief built from the ticket. You get its summary, and a log entry records it. Nothing is marked done until you say so.
+
+**Switching tickets.** `/devlog:park` the current one, check out the other branch, `/devlog:ticket`.
+
+**Stopping.** `/devlog:park "was about to decide entity vs service validation"`. The assistant rewrites the resume
+point from the conversation and git state, marks the ticket parked, logs it, and syncs.
+
+**Next day, other machine.** Start a session; the devlog repo pulls (when it has a remote and the network is up);
+`/devlog:ticket` shows the resume point you wrote. Uncommitted code changes don't travel, which is why the resume point
+lists them.
+
+## Commands
+
+| Command | Does | Changes files |
+|---|---|---|
+| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups. Makes it the session's current ticket. | Creates the ticket on first use; sets `active` |
+| `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
+| `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts | No |
+| `/devlog:capture <type> <text>` | Explicit capture; types `todo`/`t`, `q`, `fu`, `idea`/`i`. For sessions without the persona. | Yes |
+| `/devlog:sync` | Commit, then pull and push if possible | Commits |
+| `/devlog:configure [KEY PATH]` | Show or change locations; can move existing data | Config file; optionally moves directories |
+| `/devlog:help [question]` | Answers from this manual | No |
+
+The script behind them, `<plugin>/scripts/devlog.sh`, also runs on its own from a terminal; `devlog.sh` with no
+arguments prints its usage.
+
+## Capturing items
+
+Captures only happen with the assistant persona on (`/output-style devlog:assistant`). Every capture is acknowledged
+on one line at the end of the reply, so you always see what was recorded.
+
+**Explicit**: always recorded.
+
+| You write | Becomes |
+|---|---|
+| `todo: …` | Todo `T` |
+| `q: …` or `question: …` | Question `Q` (`ask: Dana` added when you name someone) |
+| `fu: …` or `follow-up: …` | Follow-up `F` |
+| `idea: …` | Idea `I` |
+| "note that…", "add a question…" | Whatever type fits |
+
+**Inferred**: recorded from your own plain statements when the type is unambiguous, and marked `_(inferred)_`.
+
+| You say | Becomes |
+|---|---|
+| "I still need to…", "I have to remember to…" | Todo |
+| "I should ask Dana whether…" | Question, `(ask: Dana)` |
+| "we should probably… later", "after this ticket…" | Follow-up |
+| "I wonder if…", "might be worth…" (musing, not asking Claude) | Idea |
+| "I already did X", "X is fixed" (matches an open item) | Checks it off; nothing new added |
+
+Never inferred: questions you ask Claude (it answers them), hypotheticals, anything in code or tool output, subagent
+reports, Claude's own suggestions. When unsure, it records nothing and doesn't ask; say it explicitly instead.
+
+**Corrections**: "drop Q3" deletes it. "Q3 is a follow-up" moves it (new F ID). "Q3: always hourly" closes it with
+the answer and logs it.
+
+**No current ticket** (branch without a key, nothing picked): items go to `inbox.md` with `N` IDs.
+
+## The ticket files
+
+```
+<DEVLOG_DIR>/
+  README.md              formats and ID rules (the reference Claude reads)
+  index.md               one line per ticket: status and title
+  inbox.md               items not tied to a ticket
+  tickets/<KEY>/
+    ticket.md            Where I am, Todo, Questions, Follow-ups, Ideas, Reviews
+    log.md               append-only journal
+```
+
+- **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
+  resolution; dropped items are deleted.
+- **log.md** gets an entry for each park, decision, answered question and delegated task, plus a one-line git
+  snapshot at session end when the code repo changed.
+- Everything is plain markdown; edit by hand whenever you like. Keep the section headings and item forms from
+  `README.md` so the tools can find things.
+
+## Working across machines
+
+The data repo is plain git. Every sync commits locally first. Pull and push happen only when **both** hold:
+
+1. the data repo has an `origin` remote, and
+2. `1.1.1.1` answers a ping within 2 seconds.
+
+Otherwise the sync line says why it was skipped (`no origin remote`, `offline`), and the commits wait for the next
+sync. At session end, skips and failures other than a missing `origin` (which is normal for a local-only setup) are
+also noted in the ticket's `log.md`.
+
+Pull is fetch + rebase. If the rebase conflicts, it's aborted, the local commit is kept, and the sync line says so;
+resolve by hand in the data repo (`git pull --rebase`, fix, `git rebase --continue`). `log.md` and `inbox.md` use
+git's `union` merge, so appends made on two machines at once merge without conflict.
+
+**Adding a remote** (you manage these): `git -C ~/devlog remote add origin <url>`, then `/devlog:sync`.
+**Second machine**: clone the data repo and the plugin repo, then register the plugin there (next section).
+
+## Configuration
+
+### Settings
+
+| Key | Meaning | Default |
+|---|---|---|
+| `DEVLOG_DIR` | Data repo | `~/devlog` |
+| `DEVLOG_SCRATCH` | Scratch directory for temporary files | `${XDG_CACHE_HOME:-~/.cache}/devlog` |
+
+Precedence, highest first: **environment variable**, **config file**, **default**. Use the config file normally; use
+an environment variable for a one-off override (e.g. `DEVLOG_DIR=/tmp/try claude`).
+
+The config file is `~/.config/devlog/config` (or `$XDG_CONFIG_HOME/devlog/config`, or `$DEVLOG_CONFIG`). It holds
+`KEY=value` lines; `~/` is expanded; nothing else is, and the file is never executed.
+
+```
+DEVLOG_DIR=~/notes/devlog
+DEVLOG_SCRATCH=/tmp/devlog-scratch
+```
+
+Edit it by hand, or use the script (from a terminal, or via `/devlog:configure`):
+
+```
+devlog.sh config                          # show effective values and their sources
+devlog.sh config set DEVLOG_DIR ~/notes/devlog
+devlog.sh config unset DEVLOG_SCRATCH     # back to the default
+```
+
+`config set` only records the path. To move existing data as well, use `/devlog:configure`, which asks before moving
+anything.
+
+### Scratch directory
+
+Temporary files the plugin or its subagents produce (diffs, briefs, intermediate output) go here, never in the code
+repo or the data repo. Anything in it can be deleted at any time. `devlog.sh scratch <name>` creates and prints a
+subdirectory.
+
+### Registering the plugin
+
+The plugin repo's location isn't a devlog setting: Claude Code finds the plugin through the marketplace entry in
+`~/.claude/settings.json`. Per machine, merge into that file:
+
+```json
+"extraKnownMarketplaces": {
+  "devlog-local": { "source": { "source": "directory", "path": "/absolute/path/to/claude-devlog" } }
+},
+"enabledPlugins": { "devlog@devlog-local": true },
+"permissions": {
+  "additionalDirectories": ["~/devlog", "~/.cache/devlog"],
+  "allow": ["Read(~/devlog/**)", "Edit(~/devlog/**)", "Read(~/.cache/devlog/**)", "Edit(~/.cache/devlog/**)"]
+}
+```
+
+The `permissions` part stops a prompt on every capture; leave it out to approve writes one by one. If you move the
+data or scratch directory, update these paths too.
+
+The plugin loads in place from that directory: edits to it take effect at the next session start or after
+`/reload-plugins`.
+
+### Moving things
+
+- **Data repo**: `/devlog:configure DEVLOG_DIR <new path>` offers to move it, records the setting, and shows the
+  permission lines to update. By hand: `mv`, `devlog.sh config set DEVLOG_DIR <new>`, update permissions.
+- **Scratch**: same, with `DEVLOG_SCRATCH`. The old directory can simply be deleted.
+- **Plugin repo**: `mv` it, update the `devlog-local` path in `~/.claude/settings.json`, restart Claude Code. A session
+  running while it moves loses the plugin until restart.
+
+## How it works
+
+| Piece | File | Role |
+|---|---|---|
+| Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. |
+| Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
+| Script | `scripts/devlog.sh` | Config, ticket-key parsing, ticket creation, git commit/pull/push, resume context, snapshots. Bash 3.2+, BSD or GNU tools, no `jq`. |
+| Hooks | `hooks/hooks.json` | SessionStart: sync (skipped after `/clear` and compaction) and print the resume context into the session. SessionEnd: git snapshot, commit, push. |
+| Template | `templates/ticket.md` | Skeleton for new tickets. |
+
+**Current ticket**: the key at the start of the branch name (`EN-5722-…` → `EN-5722`), unless `/devlog:ticket KEY`
+picked another for the session.
+
+**Division of labour**: the script does everything deterministic (git, paths, parsing). Claude does everything that
+needs judgment (writing the resume point, recognising captures, choosing the item type). Ticket edits are ordinary
+file edits by Claude, which is why the permission rules above matter.
+
+**Hooks are optional.** `/devlog:ticket` does the start-of-session sync and resume; `/devlog:park` does the commit and
+push. Where hooks are disabled (`"disableAllHooks": true`, as in some repos' `.claude/settings.local.json`), use those
+two commands and nothing is lost except the automatic resume summary and the session-end snapshot.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `/devlog:*` commands don't exist | Plugin not registered or enabled on this machine; see [Registering the plugin](#registering-the-plugin), then restart. |
+| No resume summary at session start | Hooks disabled in this repo, or the branch has no ticket key. Run `/devlog:ticket`. |
+| Mentions aren't being captured | Persona not on: `/output-style devlog:assistant`. Or the phrasing was ambiguous; use a prefix. |
+| Permission prompt on every capture | Add the `permissions` lines for your data and scratch paths. |
+| `sync skipped: no origin remote` | Expected until you add a remote. |
+| `sync skipped: offline` | 1.1.1.1 didn't answer (offline, or ICMP blocked). Commits are kept; next sync pushes. |
+| `rebase … conflicted` | Two machines edited the same lines. Resolve in the data repo by hand, then `/devlog:sync`. |
+| `Devlog repo not found` | `DEVLOG_DIR` points somewhere without a git repo. Check `devlog.sh config`; clone or `git init` there. |
+| Commits fail | No git identity on this machine: set `user.name` and `user.email`. |
+
+## Not built yet
+
+- Review tracking: import a review (branch review, PR comments, `/code-review` output) as its own checklist, linked
+  from the ticket.
+- Delegation agents: dedicated implementer and analyst subagents and a `/devlog:delegate` command. Until then, ask in
+  plain words and a general-purpose subagent is used.
+- Architect: a long-lived agent per ticket that owns the design spec and answers questions about it.

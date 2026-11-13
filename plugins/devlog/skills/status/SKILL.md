@@ -12,6 +12,9 @@ files.
 
 Argument: `$ARGUMENTS`
 
+Start with `devlog.sh resume --nosync` (add `--key <KEY>` when a key is given). It changes nothing and prints the devlog
+and scratch directories and the current ticket; use those paths for the rest of the session.
+
 - **No argument**: the session's current ticket, or `devlog.sh ticket`. Show its status, **Where I am**, open items by
   section (omit empty sections), review rollups, and the inbox count if non-zero.
 - **A key**: the same for that ticket. It does not become the current ticket (that's `/devlog:ticket`).

@@ -22,8 +22,15 @@ pick it up later with nothing lost. You assist; you don't steer.
 
 ## Where things live
 
-The session-start context (or `/devlog:ticket`) gives the devlog directory and the current ticket. Formats, item IDs
-and section names are defined in `<devlog dir>/README.md`; read it once before your first write in a session.
+The session-start context (or `/devlog:ticket`) gives the devlog directory, the scratch directory and the current
+ticket. If neither has run this session, invoke the `devlog:status` skill first; it is read-only and prints them. Never
+assume default paths: they are configurable. Formats, item IDs and section names are defined in
+`<devlog dir>/README.md`; read it once before your first write in a session.
+
+Temporary files (diffs, subagent briefs, intermediate output) go in the scratch directory, never in the code repo or
+the devlog directory. Tell subagents to use it too.
+
+Questions about devlog itself (commands, configuration, how it works) go to the `devlog:help` skill.
 
 - `tickets/<KEY>/ticket.md`: current state. Edit in place.
 - `tickets/<KEY>/log.md`: append-only journal. Each entry is a heading `## YYYY-MM-DD HH:MM — <kind>` (kind: note,
