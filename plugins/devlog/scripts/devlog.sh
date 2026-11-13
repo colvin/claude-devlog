@@ -9,7 +9,8 @@
 #   config unset KEY         remove a setting from the config file (back to the default)
 #   dir                      print the devlog data directory
 #   scratch [NAME]           create and print the scratch directory, or a NAME subdirectory of it
-#   ticket [path]            print the ticket key parsed from the git branch at path (default: cwd)
+#   ticket [path]            print the ticket key for the repo at path (default: cwd): branch prefix,
+#                            else `git config devlog.ticket`
 #   init-ticket KEY [path]   create tickets/KEY from the template if missing; print its directory
 #   commit MESSAGE           commit all devlog changes, if any
 #   sync [MESSAGE]           commit, then pull (rebase) and push when origin exists and the network is up
@@ -87,10 +88,16 @@ hook_field() {
   printf '%s' "$HOOK_INPUT" | tr -d '\n' | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
 }
 
+# Ticket key for the repo at path: a KEY-123 prefix on the branch name, else the repo's `devlog.ticket` git config.
 ticket_from_path() {
-  local path="${1:-$PWD}" branch
+  local path="${1:-$PWD}" branch key
   branch=$(git -C "$path" rev-parse --abbrev-ref HEAD 2>/dev/null) || return 0
-  printf '%s\n' "$branch" | grep -oE '^[A-Za-z][A-Za-z0-9]*-[0-9]+' | tr '[:lower:]' '[:upper:]'
+  key=$(printf '%s\n' "$branch" | grep -oE '^[A-Za-z][A-Za-z0-9]*-[0-9]+')
+  if [ -z "$key" ]; then
+    key=$(git -C "$path" config --get devlog.ticket 2>/dev/null | grep -xE '[A-Za-z][A-Za-z0-9]*-[0-9]+')
+  fi
+  [ -n "$key" ] && printf '%s\n' "$key" | tr '[:lower:]' '[:upper:]'
+  return 0
 }
 
 online() {
@@ -301,7 +308,7 @@ cmd_resume() {
 
   [ -n "$key" ] || key=$(ticket_from_path "$cwd")
   if [ -z "$key" ]; then
-    echo "Current ticket: none (branch has no ticket key; items go to inbox.md)."
+    echo "Current ticket: none (no ticket key in the branch or devlog.ticket git config; items go to inbox.md)."
   else
     file="$DEVLOG/tickets/$key/ticket.md"
     if [ ! -f "$file" ]; then

@@ -46,8 +46,9 @@ are per machine; the config file is not synced.
 ## A typical day
 
 **Starting.** Open a session in the repo. If hooks are enabled there, the resume point for the branch's ticket is
-loaded automatically; either way, `/devlog:ticket` shows it with the open items. On a branch with no ticket key, pass
-the key: `/devlog:ticket EN-5731`.
+loaded automatically; either way, `/devlog:ticket` shows it with the open items. In a repo whose branches don't carry
+ticket keys, set a default once (see [Tickets without ticket branches](#tickets-without-ticket-branches)), or pass the
+key: `/devlog:ticket EN-5731`.
 
 **Working.** Talk normally. When you say "I still need to add the migration", the assistant records it and ends its
 reply with `→ T4 (inferred)`. Prefixes make it explicit: `q: are intervals ever 15-min?` → `→ Q2`. Close items in
@@ -57,6 +58,9 @@ plain words: "the column type is done" → `→ T1 ✓`; "Q2: always hourly" clo
 brief built from the ticket. You get its summary, and a log entry records it. Nothing is marked done until you say so.
 
 **Switching tickets.** `/devlog:park` the current one, check out the other branch, `/devlog:ticket`.
+
+**Side work on another ticket.** Put the key in front of a capture and it goes to that ticket without switching:
+`DL-1 todo: handle spaces in plugin paths` → `→ DL-1 T9`. `/devlog:status DL-1` shows it from anywhere.
 
 **Stopping.** `/devlog:park "was about to decide entity vs service validation"`. The assistant rewrites the resume
 point from the conversation and git state, marks the ticket parked, logs it, and syncs.
@@ -72,7 +76,7 @@ lists them.
 | `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups. Makes it the session's current ticket. | Creates the ticket on first use; sets `active` |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts | No |
-| `/devlog:capture <type> <text>` | Explicit capture; types `todo`/`t`, `q`, `fu`, `idea`/`i`. For sessions without the persona. | Yes |
+| `/devlog:capture [KEY] <type> <text>` | Explicit capture; types `todo`/`t`, `q`, `fu`, `idea`/`i`; optional ticket key first. For sessions without the persona. | Yes |
 | `/devlog:sync` | Commit, then pull and push if possible | Commits |
 | `/devlog:configure [KEY PATH]` | Show or change locations; can move existing data | Config file; optionally moves directories |
 | `/devlog:help [question]` | Answers from this manual | No |
@@ -111,7 +115,10 @@ reports, Claude's own suggestions. When unsure, it records nothing and doesn't a
 **Corrections**: "drop Q3" deletes it. "Q3 is a follow-up" moves it (new F ID). "Q3: always hourly" closes it with
 the answer and logs it.
 
-**No current ticket** (branch without a key, nothing picked): items go to `inbox.md` with `N` IDs.
+**Another ticket**: start the capture with its key (`DL-1 q: …`, `fu for DL-1: …`). It goes to that ticket, the
+current ticket stays as it is, and the acknowledgement includes the key (`→ DL-1 Q2`). The ticket must already exist.
+
+**No current ticket** (no key from the branch or `devlog.ticket`, nothing picked): items go to `inbox.md` with `N` IDs.
 
 ## The ticket files
 
@@ -181,6 +188,19 @@ devlog.sh config unset DEVLOG_SCRATCH     # back to the default
 `config set` only records the path. To move existing data as well, use `/devlog:configure`, which asks before moving
 anything.
 
+### Tickets without ticket branches
+
+A repo whose branches don't start with a ticket key (a personal project on `main`, say) can name its ticket in git
+config, once per clone:
+
+```
+git -C ~/src/claude-devlog config devlog.ticket DL-1
+```
+
+A key on the branch still wins; `devlog.ticket` is the fallback. It lives in the clone's `.git/config`, so it's never
+committed and needs setting on each machine. Ticket keys don't have to come from Jira: anything shaped
+`LETTERS-NUMBER` works. Remove it with `git config --unset devlog.ticket`.
+
 ### Scratch directory
 
 Temporary files the plugin or its subagents produce (diffs, briefs, intermediate output) go here, never in the code
@@ -244,7 +264,8 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Hooks | `hooks/hooks.json` | SessionStart: sync (skipped after `/clear` and compaction) and print the resume context into the session. SessionEnd: git snapshot, commit, push. |
 | Template | `templates/ticket.md` | Skeleton for new tickets. |
 
-**Current ticket**: the key at the start of the branch name (`EN-5722-…` → `EN-5722`), unless `/devlog:ticket KEY`
+**Current ticket**: the key at the start of the branch name (`EN-5722-…` → `EN-5722`), else the repo's
+`devlog.ticket` git config, unless `/devlog:ticket KEY`
 picked another for the session.
 
 **Division of labour**: the script does everything deterministic (git, paths, parsing). Claude does everything that

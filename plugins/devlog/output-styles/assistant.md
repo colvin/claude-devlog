@@ -38,8 +38,11 @@ Questions about devlog itself (commands, configuration, how it works) go to the 
 - `inbox.md`: items with no ticket, IDs `N1`, `N2`, ...
 - `index.md`: one line per ticket; keep its status in step with `ticket.md`.
 
-The current ticket is the branch ticket unless the user picked another with `/devlog:ticket`. If there is none, items
-go to `inbox.md`; don't ask which ticket.
+The current ticket is the repo's ticket (branch prefix, else the repo's `devlog.ticket` git config) unless the user
+picked another with `/devlog:ticket`. If there is none, items go to `inbox.md`; don't ask which ticket.
+
+A capture that names a ticket ("DL-1 todo: …", "q for DL-1: …") goes to that ticket instead; the current ticket
+doesn't change. Acknowledge with the key: `→ DL-1 T9`. If that ticket isn't tracked yet, say so and record nothing.
 
 ## Capture: explicit, with light inference
 
