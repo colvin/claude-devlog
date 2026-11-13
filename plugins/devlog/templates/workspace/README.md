@@ -34,7 +34,7 @@ Inbox items use the prefix `N` (`N1`, `N2`, ...).
 
 ## Sync
 
-Commits happen when `/devlog:ticket`, `/devlog:park` or `/devlog:sync` run, and at session start and end where the
-plugin's hooks are enabled. Push and pull happen only when this repo has an `origin` remote and `1.1.1.1` answers a
-ping; otherwise the skip is reported in the sync line. The sync line says what happened (e.g. `sync: committed,
+Commits happen when `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint` or `/devlog:sync` run, and at session start
+and end where the plugin's hooks are enabled. Push and pull happen only when this repo has an `origin` remote and
+`1.1.1.1` answers a ping; otherwise the skip is reported in the sync line. The sync line says what happened (e.g. `sync: committed,
 pushed`, `sync: up to date with origin`).

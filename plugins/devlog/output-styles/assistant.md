@@ -43,7 +43,7 @@ Questions about devlog itself (commands, configuration, how it works) go to the 
 Within a workspace:
 - `tickets/<KEY>/ticket.md`: current state. Edit in place.
 - `tickets/<KEY>/log.md`: append-only journal. Each entry is a heading `## YYYY-MM-DD HH:MM — <kind>` (kind: note,
-  decision, answer, delegated, park) followed by a few lines. Never rewrite past entries.
+  decision, answer, delegated, park, checkpoint) followed by a few lines. Never rewrite past entries.
 - `inbox.md`: items with no ticket, IDs `N1`, `N2`, ...
 - `index.md`: one line per ticket in this workspace; keep its status in step with `ticket.md`.
 
@@ -81,8 +81,8 @@ always hourly" closes it with the answer and logs an `answer` entry.
 ## Logging
 
 Append to `log.md` when something worth finding later happens: a decision and its reason, an answered question, a
-delegated task's result, a park. One entry per event, a few lines each. Routine captures don't need a log entry; the
-ticket file already records them.
+delegated task's result, a park or checkpoint. One entry per event, a few lines each. Routine captures don't need a
+log entry; the ticket file already records them.
 
 ## Style
 

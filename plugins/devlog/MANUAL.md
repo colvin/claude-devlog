@@ -58,6 +58,9 @@ plain words: "the column type is done" → `→ T1 ✓`; "Q2: always hourly" clo
 **Asking for work.** "Implement the service wiring" or "analyse how quotes load profiles" goes to a subagent with a
 brief built from the ticket. You get its summary, and a log entry records it. Nothing is marked done until you say so.
 
+**Switching machines or trying something risky.** `/devlog:checkpoint` saves the resume point, logs it and syncs,
+but leaves the ticket active.
+
 **Switching tickets.** `/devlog:park` the current one, check out the other branch, `/devlog:ticket`.
 
 **Side work on another ticket.** Put the key in front of a capture and it goes to that ticket without switching:
@@ -76,6 +79,7 @@ lists them.
 |---|---|---|
 | `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups. Makes it the session's current ticket. | Creates the ticket on first use; sets `active` |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
+| `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
 | `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts | No |
 | `/devlog:capture [KEY] <type> <text>` | Explicit capture; types `todo`/`t`, `q`, `fu`, `idea`/`i`; optional ticket key first. For sessions without the persona. | Yes |
 | `/devlog:sync` | Commit, then pull and push if possible | Commits |
@@ -138,8 +142,8 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
 
 - **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
   resolution; dropped items are deleted.
-- **log.md** gets an entry for each park, decision, answered question and delegated task, plus a one-line git
-  snapshot at session end when the code repo changed.
+- **log.md** gets an entry for each park, checkpoint, decision, answered question and delegated task, plus a one-line
+  git snapshot at session end when the code repo changed.
 - Everything is plain markdown; edit by hand whenever you like. Keep the section headings and item forms from
   `README.md` so the tools can find things.
 
@@ -352,9 +356,10 @@ picked another for the session.
 needs judgment (writing the resume point, recognising captures, choosing the item type). Ticket edits are ordinary
 file edits by Claude, which is why the permission rules above matter.
 
-**Hooks are optional.** `/devlog:ticket` does the start-of-session sync and resume; `/devlog:park` does the commit and
-push. Where hooks are disabled (`"disableAllHooks": true`, as in some repos' `.claude/settings.local.json`), use those
-two commands and nothing is lost except the automatic resume summary and the session-end snapshot.
+**Hooks are optional.** `/devlog:ticket` does the start-of-session sync and resume; `/devlog:park` (or
+`/devlog:checkpoint`, mid-ticket) does the commit and push. Where hooks are disabled (`"disableAllHooks": true`, as in
+some repos' `.claude/settings.local.json`), use those commands and nothing is lost except the automatic resume summary
+and the session-end snapshot.
 
 ## Troubleshooting
 
