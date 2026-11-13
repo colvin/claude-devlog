@@ -8,11 +8,11 @@ configuration, sync, internals and troubleshooting. In a session, `/devlog:help 
 
 ## Install on a machine
 
-1. Clone this repo and the devlog data repo (default location `~/devlog`).
+1. Clone this repo and the devlog data repos (workspaces; e.g. `~/devlog`, `~/devlog-enerflo`).
 2. Register the marketplace and enable the plugin in `~/.claude/settings.json`; the snippet is in the manual under
    "Registering the plugin".
-3. Optional: set non-default locations with `plugins/devlog/scripts/devlog.sh config set DEVLOG_DIR <path>` (and
-   `DEVLOG_SCRATCH`).
+3. Register the workspaces: `plugins/devlog/scripts/devlog.sh workspace add <name> <path> [PREFIX...]` (manual:
+   "Workspaces"). Optional: `devlog.sh config set DEVLOG_SCRATCH <path>`.
 4. Start a session, `/output-style devlog:assistant`, `/devlog:ticket`.
 
 ## Layout
@@ -26,5 +26,5 @@ plugins/devlog/
   skills/                           ticket, park, status, capture, sync, configure, help
   hooks/hooks.json                  SessionStart / SessionEnd
   scripts/devlog.sh                 config, git and sync plumbing (bash 3.2+, BSD/GNU, no jq)
-  templates/ticket.md               new-ticket skeleton
+  templates/                        ticket.md skeleton; workspace/ seed for new data repos
 ```

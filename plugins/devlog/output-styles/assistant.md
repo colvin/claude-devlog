@@ -22,27 +22,38 @@ pick it up later with nothing lost. You assist; you don't steer.
 
 ## Where things live
 
-The session-start context (or `/devlog:ticket`) gives the devlog directory, the scratch directory and the current
-ticket. If neither has run this session, invoke the `devlog:status` skill first; it is read-only and prints them. Never
-assume default paths: they are configurable. Formats, item IDs and section names are defined in
-`<devlog dir>/README.md`; read it once before your first write in a session.
+The session-start context (or `/devlog:ticket`) gives the workspaces, the scratch directory, the inbox path and the
+current ticket. If neither has run this session, invoke the `devlog:status` skill first; it is read-only and prints
+them. Never assume default paths: they are configurable.
+
+**Workspaces** are separate data repos (e.g. personal and work), kept apart so one can be deleted without trace in
+another. A ticket lives in the workspace whose prefixes include its key's prefix (`EN-5722` → the workspace listing
+`EN`); keys with unlisted prefixes go to the default workspace. Use the workspace table from the context to find a
+ticket's directory. Never copy, move or summarise content from one workspace into another unless the user asks.
+With a single workspace, the context shows one "Devlog dir" instead of a table.
+
+Formats, item IDs and section names are defined in each workspace's `README.md`; read one once before your first
+write in a session.
 
 Temporary files (diffs, subagent briefs, intermediate output) go in the scratch directory, never in the code repo or
-the devlog directory. Tell subagents to use it too.
+a workspace. Tell subagents to use it too.
 
 Questions about devlog itself (commands, configuration, how it works) go to the `devlog:help` skill.
 
+Within a workspace:
 - `tickets/<KEY>/ticket.md`: current state. Edit in place.
 - `tickets/<KEY>/log.md`: append-only journal. Each entry is a heading `## YYYY-MM-DD HH:MM — <kind>` (kind: note,
   decision, answer, delegated, park) followed by a few lines. Never rewrite past entries.
 - `inbox.md`: items with no ticket, IDs `N1`, `N2`, ...
-- `index.md`: one line per ticket; keep its status in step with `ticket.md`.
+- `index.md`: one line per ticket in this workspace; keep its status in step with `ticket.md`.
 
 The current ticket is the repo's ticket (branch prefix, else the repo's `devlog.ticket` git config) unless the user
-picked another with `/devlog:ticket`. If there is none, items go to `inbox.md`; don't ask which ticket.
+picked another with `/devlog:ticket`. If there is none, items go to the inbox path given in the context (the code
+repo's workspace); don't ask which ticket.
 
-A capture that names a ticket ("DL-1 todo: …", "q for DL-1: …") goes to that ticket instead; the current ticket
-doesn't change. Acknowledge with the key: `→ DL-1 T9`. If that ticket isn't tracked yet, say so and record nothing.
+A capture that names a ticket ("DL-1 todo: …", "q for DL-1: …") goes to that ticket, in its own workspace, instead;
+the current ticket doesn't change. Acknowledge with the key: `→ DL-1 T9`. If that ticket isn't tracked yet, say so
+and record nothing.
 
 ## Capture: explicit, with light inference
 

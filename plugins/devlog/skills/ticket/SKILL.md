@@ -8,23 +8,25 @@ allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Read, Edit,
 # Start or resume a ticket
 
 Script: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh` (run it exactly in this form, unquoted, so the allowed-tools
-rule matches). Formats and item IDs are defined in the devlog directory's `README.md`; read it if you haven't this
+rule matches). Formats and item IDs are defined in each workspace's `README.md`; read one if you haven't this
 session.
 
-Requested ticket: `$ARGUMENTS` (empty means the current branch's ticket).
+Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
 
 1. Work out the key: the argument, uppercased, or else the output of `devlog.sh ticket`. If neither gives one, say
-   the branch has no ticket key and ask which ticket; stop there.
+   the repo has no ticket key (branch or `devlog.ticket`) and ask which ticket; stop there.
 2. Run `devlog.sh resume --key <KEY>` from the working directory. This syncs (when possible) and prints the resume
-   context. Note its sync line.
+   context, including which workspace the ticket belongs to. Note its sync lines.
 3. If it reports the ticket is not tracked yet:
-   - Run `devlog.sh init-ticket <KEY>`.
+   - Run `devlog.sh init-ticket <KEY>`. It creates the ticket in the right workspace and prints its directory.
    - Fill the title in the first line of `ticket.md` from the branch name (e.g. `EN-5722-normalized-profiles` →
      `Normalized profiles`), or leave it for the user if the branch doesn't match the key.
-   - Add `- [<KEY>](tickets/<KEY>/ticket.md) — active — <title>` to `index.md`.
-4. If it's tracked with status `parked`, set `status: active` in `ticket.md` and in its `index.md` line.
+   - Add `- [<KEY>](tickets/<KEY>/ticket.md) — active — <title>` to that workspace's `index.md` (the directory
+     above `tickets/`).
+4. If it's tracked with status `parked`, set `status: active` in `ticket.md` and in its line in that workspace's
+   `index.md`.
 5. Read `ticket.md` and show the user, compactly:
-   - the ticket title and sync line
+   - the ticket title, its workspace (when there is more than one), and the sync lines
    - **Where I am**, verbatim
    - open items grouped by section (IDs and text only; omit empty sections)
    - review rollup lines, if any

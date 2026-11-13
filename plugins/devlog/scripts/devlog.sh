@@ -3,26 +3,41 @@
 # no associative arrays, no sed -i, no GNU-only flags, no jq.
 #
 # Usage: devlog.sh <command> [args]
-#   config                   show effective settings and where each comes from
-#   config get KEY           print one setting (DEVLOG_DIR or DEVLOG_SCRATCH)
-#   config set KEY PATH      record a setting in the config file (does not move anything)
-#   config unset KEY         remove a setting from the config file (back to the default)
-#   dir                      print the devlog data directory
+#   config                   show effective settings, workspaces, and where each comes from
+#   config get KEY           print DEVLOG_DIR or DEVLOG_SCRATCH
+#   config set KEY PATH      record DEVLOG_DIR or DEVLOG_SCRATCH in the config file (does not move anything)
+#   config unset KEY         remove DEVLOG_DIR or DEVLOG_SCRATCH from the config file
+#   workspace                list workspaces
+#   workspace add NAME PATH [PREFIX...]
+#                            register a workspace; creates and seeds the repo at PATH if it doesn't exist
+#   workspace remove NAME    unregister a workspace (its directory is left alone)
+#   workspace default NAME   make NAME the default workspace
+#   workspace prefixes NAME [PREFIX...]
+#                            set the ticket prefixes routed to NAME (none: clear)
+#   workspace for KEY        print the workspace a ticket key belongs to
+#   dir [--key KEY | --workspace NAME | --path PATH]
+#                            print a workspace directory: for a ticket, by name, or for a code repo's inbox
+#                            (default: the default workspace)
 #   scratch [NAME]           create and print the scratch directory, or a NAME subdirectory of it
 #   ticket [path]            print the ticket key for the repo at path (default: cwd): branch prefix,
 #                            else `git config devlog.ticket`
-#   init-ticket KEY [path]   create tickets/KEY from the template if missing; print its directory
-#   commit MESSAGE           commit all devlog changes, if any
-#   sync [MESSAGE]           commit, then pull (rebase) and push when origin exists and the network is up
-#   snapshot KEY [path]      append the code repo's git state at path to tickets/KEY/log.md
+#   init-ticket KEY [path]   create tickets/KEY in its workspace if missing; print its directory
+#   commit [MESSAGE]         commit all changes in every workspace
+#   sync [MESSAGE]           commit, then pull (rebase) and push each workspace that has an origin, when online
+#   snapshot KEY [path]      append the code repo's git state at path to KEY's log.md
 #   resume [--nosync] [--key KEY] [path]
-#                            sync (unless --nosync), then print resume context for KEY (default: branch ticket)
+#                            sync (unless --nosync), then print resume context for KEY (default: repo ticket)
 #   hook-start               SessionStart hook: resume, skipping sync after /clear or compaction
 #   hook-end                 SessionEnd hook: snapshot, commit, push
 #
 # Settings, highest precedence first: environment variable, config file, default.
-#   DEVLOG_DIR      devlog data repo           default: ~/devlog
-#   DEVLOG_SCRATCH  scratch for temporary files default: ${XDG_CACHE_HOME:-~/.cache}/devlog
+#   DEVLOG_DIR      data repo when no workspaces are configured   default: ~/devlog
+#   DEVLOG_SCRATCH  scratch for temporary files                    default: ${XDG_CACHE_HOME:-~/.cache}/devlog
+# Workspaces (config file only):
+#   WORKSPACE_<name>=PATH    a data repo; ticket keys are routed to it by prefix
+#   PREFIXES_<name>=EN EF    ticket prefixes belonging to <name>
+#   DEFAULT_WORKSPACE=<name> receives keys with unlisted prefixes (default: first workspace listed)
+# A DEVLOG_DIR environment variable overrides workspaces for that run (single repo).
 # Config file: $DEVLOG_CONFIG, else ${XDG_CONFIG_HOME:-~/.config}/devlog/config, with KEY=value lines.
 
 set -u
@@ -30,6 +45,10 @@ set -u
 PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 CONFIG_FILE="${DEVLOG_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/devlog/config}"
 CONFIG_KEYS="DEVLOG_DIR DEVLOG_SCRATCH"
+KEY_RE='[A-Za-z][A-Za-z0-9]*-[0-9]+'
+
+# ---------------------------------------------------------------------------------------------------------------
+# Config
 
 # Expand a leading ~ (config values are never passed through a shell).
 expand_path() {
@@ -64,9 +83,90 @@ resolve() {
   echo "default|$(default_for "$1")"
 }
 
-r=$(resolve DEVLOG_DIR); DEVLOG_SRC="${r%%|*}"; DEVLOG="${r#*|}"
+r=$(resolve DEVLOG_DIR); DEVLOG_SRC="${r%%|*}"; SINGLE_DIR="${r#*|}"
 r=$(resolve DEVLOG_SCRATCH); SCRATCH_SRC="${r%%|*}"; SCRATCH="${r#*|}"
 unset r
+
+# Rewrite the config file without KEY, then optionally append KEY=VALUE.
+config_write() {
+  local key="$1" value="${2:-}" dir tmp
+  dir=$(dirname "$CONFIG_FILE")
+  mkdir -p "$dir" || return 1
+  tmp="$dir/.config.$$"
+  if [ -f "$CONFIG_FILE" ]; then
+    grep -v "^[[:space:]]*$key[[:space:]]*=" "$CONFIG_FILE" >"$tmp" || true
+  else
+    printf '# devlog settings (see devlog.sh config). KEY=value, ~ allowed, no shell expansion.\n' >"$tmp"
+  fi
+  [ -n "$value" ] && printf '%s=%s\n' "$key" "$value" >>"$tmp"
+  mv "$tmp" "$CONFIG_FILE"
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Workspaces. With none configured (or DEVLOG_DIR set in the environment) there is one, named "default".
+
+ws_configured_names() {
+  [ -f "$CONFIG_FILE" ] || return 0
+  sed -n 's/^[[:space:]]*WORKSPACE_\([a-z0-9_]*\)[[:space:]]*=.*/\1/p' "$CONFIG_FILE" | awk '!seen[$0]++'
+}
+
+ws_mode() {
+  if [ "$DEVLOG_SRC" = env ] || [ -z "$(ws_configured_names)" ]; then echo single; else echo multi; fi
+}
+
+ws_names() {
+  if [ "$(ws_mode)" = single ]; then echo default; else ws_configured_names; fi
+}
+
+ws_exists() { ws_names | grep -qx "$1"; }
+
+ws_dir() {
+  if [ "$(ws_mode)" = single ]; then echo "$SINGLE_DIR"; else expand_path "$(config_file_value "WORKSPACE_$1")"; fi
+}
+
+ws_prefixes() {
+  [ "$(ws_mode)" = single ] && return 0
+  config_file_value "PREFIXES_$1" | tr ',' ' ' | tr '[:lower:]' '[:upper:]'
+}
+
+ws_default() {
+  local d
+  if [ "$(ws_mode)" = single ]; then echo default; return; fi
+  d=$(config_file_value DEFAULT_WORKSPACE)
+  if [ -n "$d" ] && ws_exists "$d"; then echo "$d"; else ws_names | head -n 1; fi
+}
+
+ws_for_key() {
+  local prefix name p
+  prefix=$(printf '%s' "${1%%-*}" | tr '[:lower:]' '[:upper:]')
+  for name in $(ws_names); do
+    for p in $(ws_prefixes "$name"); do
+      [ "$p" = "$prefix" ] && { echo "$name"; return; }
+    done
+  done
+  ws_default
+}
+
+# Workspace for a code repo's inbox items: its `devlog.workspace` git config, else the default.
+ws_for_path() {
+  local w
+  w=$(git -C "${1:-$PWD}" config --get devlog.workspace 2>/dev/null)
+  if [ -n "$w" ] && [ "$(ws_mode)" = multi ] && ws_exists "$w"; then echo "$w"; else ws_default; fi
+}
+
+# Point DEVLOG (used by g and the git helpers) at a workspace.
+DEVLOG=""
+WS=""
+use_ws() { WS="$1"; DEVLOG=$(ws_dir "$1"); }
+
+valid_ws_name() {
+  printf '%s' "$1" | grep -qxE '[a-z0-9_]+' && return 0
+  echo "invalid workspace name: '$1' (use lowercase letters, digits, _)" >&2
+  return 1
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Git and sync
 
 # Never let a hook hang on credential or host-key prompts.
 export GIT_TERMINAL_PROMPT=0
@@ -79,33 +179,32 @@ now() { date '+%Y-%m-%d %H:%M'; }
 
 host() { hostname -s 2>/dev/null || hostname 2>/dev/null || echo unknown; }
 
-# Read the hook's JSON stdin (if any) and pull out a top-level string field without jq.
-HOOK_INPUT=""
-read_hook_input() {
-  if [ ! -t 0 ]; then HOOK_INPUT=$(cat); fi
-}
-hook_field() {
-  printf '%s' "$HOOK_INPUT" | tr -d '\n' | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
-}
+is_repo() { [ -d "$DEVLOG/.git" ]; }
 
 # Ticket key for the repo at path: a KEY-123 prefix on the branch name, else the repo's `devlog.ticket` git config.
 ticket_from_path() {
   local path="${1:-$PWD}" branch key
   branch=$(git -C "$path" rev-parse --abbrev-ref HEAD 2>/dev/null) || return 0
-  key=$(printf '%s\n' "$branch" | grep -oE '^[A-Za-z][A-Za-z0-9]*-[0-9]+')
+  key=$(printf '%s\n' "$branch" | grep -oE "^$KEY_RE")
   if [ -z "$key" ]; then
-    key=$(git -C "$path" config --get devlog.ticket 2>/dev/null | grep -xE '[A-Za-z][A-Za-z0-9]*-[0-9]+')
+    key=$(git -C "$path" config --get devlog.ticket 2>/dev/null | grep -xE "$KEY_RE")
   fi
   [ -n "$key" ] && printf '%s\n' "$key" | tr '[:lower:]' '[:upper:]'
   return 0
 }
 
+ONLINE=""
 online() {
-  command -v ping >/dev/null 2>&1 || return 1
-  case "$(uname -s)" in
-    Darwin | *BSD) ping -c 1 -t 2 1.1.1.1 >/dev/null 2>&1 ;; # -t: overall timeout in seconds
-    *) ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 ;;              # -W: reply timeout in seconds
-  esac
+  if [ -z "$ONLINE" ]; then
+    ONLINE=no
+    if command -v ping >/dev/null 2>&1; then
+      case "$(uname -s)" in
+        Darwin | *BSD) ping -c 1 -t 2 1.1.1.1 >/dev/null 2>&1 && ONLINE=yes ;; # -t: overall timeout, seconds
+        *) ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 && ONLINE=yes ;;              # -W: reply timeout, seconds
+      esac
+    fi
+  fi
+  [ "$ONLINE" = yes ]
 }
 
 has_origin() { g remote get-url origin >/dev/null 2>&1; }
@@ -119,6 +218,7 @@ sync_blocker() {
 
 commit_all() {
   local msg="${1:-devlog: update ($(host))}"
+  is_repo || return 0
   g add -A >/dev/null 2>&1 || return 1
   if ! g diff --cached --quiet 2>/dev/null; then
     g commit -q -m "$msg" >/dev/null 2>&1 || { echo "commit failed in $DEVLOG"; return 1; }
@@ -142,9 +242,10 @@ push() {
   g push -q origin HEAD >/dev/null 2>&1 || { echo "push failed"; return 1; }
 }
 
-# Prints a one-line sync status.
-cmd_sync() {
+# One-line sync status for the current workspace (DEVLOG).
+sync_one() {
   local blocker err
+  if ! is_repo; then echo "sync skipped: no git repo at $DEVLOG"; return 1; fi
   commit_all "${1:-}" || return 1
   blocker=$(sync_blocker)
   if [ -n "$blocker" ]; then echo "sync skipped: $blocker"; return 0; fi
@@ -152,6 +253,31 @@ cmd_sync() {
   err=$(push) || { echo "sync: pulled, $err"; return 1; }
   echo "sync: up to date with origin"
 }
+
+# Sync every workspace. Single mode prints one bare line; multi mode prefixes each line with the workspace name.
+cmd_sync() {
+  local name line rc=0
+  # Decide online once, in this shell, so each workspace's subshell reuses the answer instead of pinging again.
+  for name in $(ws_names); do
+    use_ws "$name"
+    if is_repo && has_origin; then online || true; break; fi
+  done
+  for name in $(ws_names); do
+    use_ws "$name"
+    line=$(sync_one "${1:-}") || rc=1
+    if [ "$(ws_mode)" = single ]; then echo "$line"; else echo "$name: $line"; fi
+  done
+  return $rc
+}
+
+cmd_commit() {
+  local name rc=0
+  for name in $(ws_names); do use_ws "$name"; commit_all "${1:-}" || rc=1; done
+  return $rc
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Tickets
 
 # Print the body of a "## Heading" section from a markdown file.
 section() {
@@ -169,8 +295,13 @@ trim_blank() {
 
 count() { grep -cE "$1" "$2" 2>/dev/null || true; }
 
+upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
+
 cmd_init_ticket() {
-  local key="$1" path="${2:-$PWD}" dir branch
+  local key path="${2:-$PWD}" dir branch
+  key=$(upper "$1")
+  use_ws "$(ws_for_key "$key")"
+  if ! is_repo; then echo "workspace $WS has no git repo at $DEVLOG" >&2; return 1; fi
   dir="$DEVLOG/tickets/$key"
   if [ ! -f "$dir/ticket.md" ]; then
     mkdir -p "$dir"
@@ -183,7 +314,9 @@ cmd_init_ticket() {
 }
 
 cmd_snapshot() {
-  local key="$1" path="${2:-$PWD}" log line branch head dirty last
+  local key path="${2:-$PWD}" log line branch head dirty last
+  key=$(upper "$1")
+  use_ws "$(ws_for_key "$key")"
   log="$DEVLOG/tickets/$key/log.md"
   [ -f "$log" ] || return 0
   git -C "$path" rev-parse --git-dir >/dev/null 2>&1 || return 0
@@ -197,25 +330,33 @@ cmd_snapshot() {
   printf '\n## %s — session end (%s)\n%s\n' "$(now)" "$(host)" "$line" >>"$log"
 }
 
+# ---------------------------------------------------------------------------------------------------------------
+# Commands: config, workspace, dir, scratch
+
 valid_key() {
   case " $CONFIG_KEYS " in *" $1 "*) return 0 ;; esac
-  echo "unknown setting: $1 (expected one of: $CONFIG_KEYS)" >&2
+  echo "unknown setting: $1 (expected one of: $CONFIG_KEYS; workspaces use 'devlog.sh workspace')" >&2
   return 1
 }
 
-# Rewrite the config file without KEY, then optionally append KEY=VALUE.
-config_write() {
-  local key="$1" value="${2:-}" dir tmp
-  dir=$(dirname "$CONFIG_FILE")
-  mkdir -p "$dir" || return 1
-  tmp="$dir/.config.$$"
-  if [ -f "$CONFIG_FILE" ]; then
-    grep -v "^[[:space:]]*$key[[:space:]]*=" "$CONFIG_FILE" >"$tmp" || true
+# Describe the repo at DEVLOG: "git repo, origin URL" / "git repo, no origin" / "NOT a git repo".
+repo_state() {
+  if is_repo; then
+    if has_origin; then echo "git repo, origin $(g remote get-url origin)"; else echo "git repo, no origin"; fi
   else
-    printf '# devlog settings (see devlog.sh config). KEY=value, ~ allowed, no shell expansion.\n' >"$tmp"
+    echo "NOT a git repo"
   fi
-  [ -n "$value" ] && printf '%s=%s\n' "$key" "$value" >>"$tmp"
-  mv "$tmp" "$CONFIG_FILE"
+}
+
+cmd_workspace_list() {
+  local name def p
+  def=$(ws_default)
+  for name in $(ws_names); do
+    use_ws "$name"
+    p=$(ws_prefixes "$name")
+    printf '  %-10s %s%s%s (%s)\n' "$name" "$DEVLOG" "${p:+  prefixes: $p}" \
+      "$([ "$name" = "$def" ] && [ "$(ws_mode)" = multi ] && echo '  default')" "$(repo_state)"
+  done
 }
 
 cmd_config() {
@@ -223,11 +364,16 @@ cmd_config() {
   case "$sub" in
     show)
       echo "Config file:    $CONFIG_FILE$([ -f "$CONFIG_FILE" ] || echo ' (not present)')"
-      printf 'DEVLOG_DIR:     %s (%s)' "$DEVLOG" "$DEVLOG_SRC"
-      if [ -d "$DEVLOG/.git" ]; then
-        if has_origin; then printf ', git repo, origin %s\n' "$(g remote get-url origin)"
-        else echo ", git repo, no origin"; fi
-      else echo ", NOT a git repo"; fi
+      if [ "$(ws_mode)" = single ]; then
+        use_ws default
+        echo "DEVLOG_DIR:     $DEVLOG ($DEVLOG_SRC), $(repo_state)"
+        [ "$DEVLOG_SRC" = env ] && [ -n "$(ws_configured_names)" ] &&
+          echo "                (environment override: configured workspaces are ignored this run)"
+      else
+        echo "Workspaces (ticket prefix → workspace; other prefixes → default):"
+        cmd_workspace_list
+        [ "$DEVLOG_SRC" = config ] && echo "DEVLOG_DIR:     set in config but unused while workspaces are configured"
+      fi
       printf 'DEVLOG_SCRATCH: %s (%s)%s\n' "$SCRATCH" "$SCRATCH_SRC" "$([ -d "$SCRATCH" ] || echo ', not created yet')"
       echo "Plugin root:    $PLUGIN_ROOT"
       mroot=$(cd "$PLUGIN_ROOT/../.." 2>/dev/null && pwd)
@@ -242,7 +388,7 @@ cmd_config() {
       ;;
     get)
       key="${2:-}"; valid_key "$key" || return 2
-      case "$key" in DEVLOG_DIR) echo "$DEVLOG" ;; DEVLOG_SCRATCH) echo "$SCRATCH" ;; esac
+      case "$key" in DEVLOG_DIR) echo "$SINGLE_DIR" ;; DEVLOG_SCRATCH) echo "$SCRATCH" ;; esac
       ;;
     set)
       key="${2:-}"; value="${3:-}"; valid_key "$key" || return 2
@@ -254,6 +400,8 @@ cmd_config() {
       echo "$key=$value recorded in $CONFIG_FILE"
       eval "env_val=\${$key:-}"
       [ -n "$env_val" ] && echo "note: environment variable $key=$env_val is set and takes precedence"
+      [ "$key" = DEVLOG_DIR ] && [ -n "$(ws_configured_names)" ] &&
+        echo "note: workspaces are configured, so DEVLOG_DIR is unused"
       return 0
       ;;
     unset)
@@ -265,6 +413,82 @@ cmd_config() {
   esac
 }
 
+# Create and seed a workspace repo at DEVLOG.
+seed_workspace() {
+  local t="$PLUGIN_ROOT/templates/workspace"
+  mkdir -p "$DEVLOG/tickets" || return 1
+  cp "$t/README.md" "$t/index.md" "$t/inbox.md" "$DEVLOG/" && cp "$t/gitattributes" "$DEVLOG/.gitattributes" &&
+    : >"$DEVLOG/tickets/.gitkeep" || return 1
+  g init -q && g symbolic-ref HEAD refs/heads/main && g add -A &&
+    g commit -q -m "Initialize devlog workspace $WS" >/dev/null || { echo "git init/commit failed in $DEVLOG" >&2; return 1; }
+}
+
+cmd_workspace() {
+  local sub="${1:-list}" name path p
+  case "$sub" in
+    list) cmd_workspace_list ;;
+    for)
+      [ -n "${2:-}" ] || { echo "usage: devlog.sh workspace for KEY" >&2; return 2; }
+      ws_for_key "$2"
+      ;;
+    add)
+      name="${2:-}"; path="${3:-}"
+      [ -n "$name" ] && [ -n "$path" ] || { echo "usage: devlog.sh workspace add NAME PATH [PREFIX...]" >&2; return 2; }
+      valid_ws_name "$name" || return 2
+      case "$path" in
+        /* | "~" | "~/"*) ;;
+        *) echo "path must be absolute or start with ~/: '$path'" >&2; return 2 ;;
+      esac
+      shift 3
+      WS="$name"; DEVLOG=$(expand_path "$path")
+      if [ -e "$DEVLOG" ] && ! is_repo; then
+        echo "$DEVLOG exists but is not a git repo; refusing to seed it" >&2; return 1
+      fi
+      if ! is_repo; then seed_workspace || return 1; echo "created and seeded $DEVLOG"; fi
+      config_write "WORKSPACE_$name" "$path" || return 1
+      p=$(upper "$*")
+      if [ -n "$p" ]; then config_write "PREFIXES_$name" "$p" || return 1; fi
+      [ -z "$(config_file_value DEFAULT_WORKSPACE)" ] && config_write DEFAULT_WORKSPACE "$name"
+      echo "workspace $name → $DEVLOG${p:+ (prefixes: $p)}"
+      [ "$DEVLOG_SRC" = env ] && echo "note: DEVLOG_DIR is set in the environment and overrides workspaces"
+      return 0
+      ;;
+    remove)
+      name="${2:-}"
+      ws_configured_names | grep -qx "$name" || { echo "no such workspace: $name" >&2; return 1; }
+      p=$(expand_path "$(config_file_value "WORKSPACE_$name")")
+      config_write "WORKSPACE_$name" && config_write "PREFIXES_$name"
+      [ "$(config_file_value DEFAULT_WORKSPACE)" = "$name" ] && config_write DEFAULT_WORKSPACE
+      echo "workspace $name removed from config; $p was not touched"
+      ;;
+    default)
+      name="${2:-}"
+      ws_configured_names | grep -qx "$name" || { echo "no such workspace: $name" >&2; return 1; }
+      config_write DEFAULT_WORKSPACE "$name" && echo "default workspace: $name"
+      ;;
+    prefixes)
+      name="${2:-}"
+      ws_configured_names | grep -qx "$name" || { echo "no such workspace: $name" >&2; return 1; }
+      shift 2
+      p=$(upper "$*")
+      if [ -n "$p" ]; then config_write "PREFIXES_$name" "$p"; else config_write "PREFIXES_$name"; fi
+      echo "prefixes for $name: ${p:-none}"
+      ;;
+    *) echo "usage: devlog.sh workspace [list | add NAME PATH [PREFIX...] | remove NAME | default NAME | prefixes NAME [PREFIX...] | for KEY]" >&2
+      return 2 ;;
+  esac
+}
+
+cmd_dir() {
+  case "${1:-}" in
+    --key) ws_dir "$(ws_for_key "${2:-}")" ;;
+    --workspace) ws_exists "${2:-}" || { echo "no such workspace: ${2:-}" >&2; return 1; }; ws_dir "$2" ;;
+    --path) ws_dir "$(ws_for_path "${2:-$PWD}")" ;;
+    "") ws_dir "$(ws_default)" ;;
+    *) echo "usage: devlog.sh dir [--key KEY | --workspace NAME | --path PATH]" >&2; return 2 ;;
+  esac
+}
+
 cmd_scratch() {
   local name="${1:-}" dir="$SCRATCH"
   case "$name" in *..*) echo "invalid scratch name: $name" >&2; return 2 ;; esac
@@ -272,6 +496,9 @@ cmd_scratch() {
   mkdir -p "$dir" || return 1
   echo "$dir"
 }
+
+# ---------------------------------------------------------------------------------------------------------------
+# Resume and hooks
 
 cmd_hook_start() {
   read_hook_input
@@ -286,35 +513,46 @@ cmd_hook_start() {
 }
 
 cmd_resume() {
-  local cwd="$PWD" nosync="" key="" file
+  local cwd="$PWD" nosync="" key="" file name inbox_ws any=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --nosync) nosync=1 ;;
-      --key) shift; key=$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]') ;;
+      --key) shift; key=$(upper "${1:-}") ;;
       *) cwd="$1" ;;
     esac
     shift
   done
 
   echo "# devlog"
-  if [ ! -d "$DEVLOG/.git" ]; then
-    echo "Devlog repo not found at $DEVLOG (set DEVLOG_DIR, or create it). Tracking is unavailable this session."
+  for name in $(ws_names); do use_ws "$name"; is_repo && any=1; done
+  if [ -z "$any" ]; then
+    echo "No devlog repo found ($(ws_names | while read -r n; do ws_dir "$n"; done | tr '\n' ' '))."
+    echo "Tracking is unavailable this session; see devlog.sh config."
     return 0
   fi
-  echo "Devlog dir: $DEVLOG"
+  if [ "$(ws_mode)" = single ]; then
+    echo "Devlog dir: $(ws_dir default)"
+  else
+    echo "Workspaces (ticket prefix → workspace; other prefixes → default):"
+    cmd_workspace_list
+  fi
   echo "Scratch dir: $SCRATCH"
 
   [ -n "$nosync" ] || cmd_sync "devlog: leftover changes ($(host))"
 
+  inbox_ws=$(ws_for_path "$cwd")
+  echo "Inbox (items without a ticket): $(ws_dir "$inbox_ws")/inbox.md"
+
   [ -n "$key" ] || key=$(ticket_from_path "$cwd")
   if [ -z "$key" ]; then
-    echo "Current ticket: none (no ticket key in the branch or devlog.ticket git config; items go to inbox.md)."
+    echo "Current ticket: none (no ticket key in the branch or devlog.ticket git config; items go to the inbox)."
   else
+    use_ws "$(ws_for_key "$key")"
     file="$DEVLOG/tickets/$key/ticket.md"
     if [ ! -f "$file" ]; then
-      echo "Current ticket: $key (not tracked yet; /devlog:ticket starts it)."
+      echo "Current ticket: $key, workspace $WS (not tracked yet; /devlog:ticket starts it)."
     else
-      echo "Current ticket: $key ($file)"
+      echo "Current ticket: $key, workspace $WS ($file)"
       echo
       echo "## $key — Where I am"
       section "$file" "Where I am" | grep -v '^<!--.*-->$' | trim_blank
@@ -325,43 +563,59 @@ cmd_resume() {
     fi
   fi
 
-  if grep -qE '^- \[' "$DEVLOG/index.md" 2>/dev/null; then
-    echo
-    echo "## Tracked tickets"
+  any=""
+  for name in $(ws_names); do
+    use_ws "$name"
+    grep -qE '^- \[' "$DEVLOG/index.md" 2>/dev/null || continue
+    if [ -z "$any" ]; then echo; echo "## Tracked tickets"; any=1; fi
+    [ "$(ws_mode)" = multi ] && echo "$name:"
     grep -E '^- \[' "$DEVLOG/index.md" | head -n 20
-  fi
+  done
 }
 
 cmd_hook_end() {
   read_hook_input
-  local cwd key status
-  [ -d "$DEVLOG/.git" ] || return 0
+  local cwd key status log
   cwd=$(hook_field cwd)
   cwd="${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}"
   key=$(ticket_from_path "$cwd")
   [ -n "$key" ] && cmd_snapshot "$key" "$cwd"
   status=$(cmd_sync "devlog: session end ($(host))")
-  # Record skipped or failed pushes so they are visible later. "No origin" is the normal local-only setup, not news.
+  [ -n "$key" ] || return 0
+  # Record the ticket's own workspace sync problems in its log. "No origin" is normal for local-only, not news.
+  use_ws "$(ws_for_key "$key")"
+  log="$DEVLOG/tickets/$key/log.md"
+  [ -f "$log" ] || return 0
+  if [ "$(ws_mode)" = multi ]; then status=$(printf '%s\n' "$status" | sed -n "s/^$WS: //p"); fi
   case "$status" in
-    "sync: up to date"* | *"no origin"*) ;;
-    *) [ -n "$key" ] && [ -f "$DEVLOG/tickets/$key/log.md" ] && {
-         echo "$status" >>"$DEVLOG/tickets/$key/log.md"
-         commit_all "devlog: session end ($(host))"
-       } ;;
+    "sync: up to date"* | *"no origin"* | "") ;;
+    *) echo "$status" >>"$log"; commit_all "devlog: session end ($(host))" ;;
   esac
   return 0
 }
+
+# Read the hook's JSON stdin (if any) and pull out a top-level string field without jq.
+HOOK_INPUT=""
+read_hook_input() {
+  if [ ! -t 0 ]; then HOOK_INPUT=$(cat); fi
+}
+hook_field() {
+  printf '%s' "$HOOK_INPUT" | tr -d '\n' | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   config) cmd_config "$@" ;;
-  dir) echo "$DEVLOG" ;;
+  workspace) cmd_workspace "$@" ;;
+  dir) cmd_dir "$@" ;;
   scratch) cmd_scratch "${1:-}" ;;
   ticket) ticket_from_path "${1:-$PWD}" ;;
   init-ticket) [ -n "${1:-}" ] || { echo "usage: devlog.sh init-ticket KEY [path]" >&2; exit 2; }
     cmd_init_ticket "$@" ;;
-  commit) commit_all "${1:-}" ;;
+  commit) cmd_commit "${1:-}" ;;
   sync) cmd_sync "${1:-}" ;;
   snapshot) [ -n "${1:-}" ] || { echo "usage: devlog.sh snapshot KEY [path]" >&2; exit 2; }
     cmd_snapshot "$@" ;;

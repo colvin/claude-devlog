@@ -1,9 +1,9 @@
 ---
 name: configure
-description: Show or change where devlog keeps its data repo and scratch directory, and explain how to relocate the plugin repo. Use when the user runs /devlog:configure.
-argument-hint: "[DEVLOG_DIR|DEVLOG_SCRATCH|plugin] [new path]"
+description: Show or change devlog's workspaces (separate data repos routed by ticket prefix), its scratch directory, and explain how to relocate the plugin repo. Use when the user runs /devlog:configure.
+argument-hint: "[workspace add|remove|move|default|prefixes ... | DEVLOG_DIR|DEVLOG_SCRATCH <path> | plugin]"
 disable-model-invocation: true
-allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(ls:*), Read
+allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(ls:*), Bash(git -C:*), Read
 ---
 
 # Configure devlog locations
@@ -15,10 +15,28 @@ Arguments: `$ARGUMENTS`
 
 ## Always first
 
-Run `devlog.sh config` and show its output. With no arguments, stop there, adding one line on how to change a
-setting (`/devlog:configure DEVLOG_DIR <path>`).
+Run `devlog.sh config` and show its output. With no arguments, stop there, adding one line on how to change
+things (`/devlog:configure workspace add <name> <path> [PREFIX...]`, `/devlog:configure DEVLOG_SCRATCH <path>`).
 
-## Changing DEVLOG_DIR or DEVLOG_SCRATCH
+## Workspaces
+
+Script subcommands: `devlog.sh workspace [list | add NAME PATH [PREFIX...] | remove NAME | default NAME |
+prefixes NAME [PREFIX...] | for KEY]`. Names are lowercase; paths absolute or `~/`.
+
+- **add**: if PATH doesn't exist, the script creates and seeds a new repo there; if it's an existing devlog repo, it's
+  registered as is. The first workspace added becomes the default. Converting from a single `DEVLOG_DIR`: add that
+  directory as the first workspace so nothing moves.
+- **prefixes / default**: just run them; report the new routing (`devlog.sh workspace for <KEY>` checks a key).
+- **move** (`workspace move NAME PATH`): same flow as moving `DEVLOG_DIR` below, but record with
+  `devlog.sh workspace add NAME <new path>` (re-adding replaces the path; prefixes are kept).
+- **remove**: the script only unregisters it. This is also how the user drops a workspace for good (e.g. leaving a
+  job): show the directory and its `git -C <dir> remote -v`, then ask whether to delete the directory too. Delete only
+  on an explicit yes, and only that directory. Its tickets' prefixes then route to the default workspace, so mention
+  removing them from use. Point out that any remote copy is the user's to delete.
+- After any workspace change, a code repo's `devlog.workspace` git config (which routes its inbox) may name a removed
+  or renamed workspace; check the current repo with `git -C . config --get devlog.workspace` and mention it.
+
+## Changing DEVLOG_DIR (single repo, no workspaces) or DEVLOG_SCRATCH
 
 1. The new path must be absolute or start with `~/`. Expand it for display.
 2. Look at the old and new locations (`ls -la`), then decide with the user:
@@ -33,7 +51,7 @@ setting (`/devlog:configure DEVLOG_DIR <path>`).
    takes precedence, tell the user the variable must be removed or changed where it is set (shell profile, or the
    `env` block of `~/.claude/settings.json`) before the new setting has any effect.
 5. Run `devlog.sh config` again and show the result.
-6. Permissions: `~/.claude/settings.json` may list the old path in `permissions.additionalDirectories` and in
+6. Permissions: `~/.claude/settings.json` may list the old path (or lack a new workspace's path) in `permissions.additionalDirectories` and in
    `Read(...)`/`Edit(...)` allow rules. Show the exact replacement lines. Don't edit that file yourself; the user
    applies permission changes.
 

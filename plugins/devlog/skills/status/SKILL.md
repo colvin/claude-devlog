@@ -12,13 +12,16 @@ files.
 
 Argument: `$ARGUMENTS`
 
-Start with `devlog.sh resume --nosync` (add `--key <KEY>` when a key is given). It changes nothing and prints the devlog
-and scratch directories and the current ticket; use those paths for the rest of the session.
+Start with `devlog.sh resume --nosync` (add `--key <KEY>` when a key is given). It changes nothing and prints the
+workspaces, the scratch directory, the inbox path and the current ticket (with its workspace); use those paths for the
+rest of the session.
 
 - **No argument**: the session's current ticket, or `devlog.sh ticket`. Show its status, **Where I am**, open items by
-  section (omit empty sections), review rollups, and the inbox count if non-zero.
+  section (omit empty sections), review rollups, and the open item count of the inbox shown in the context, if
+  non-zero.
 - **A key**: the same for that ticket. It does not become the current ticket (that's `/devlog:ticket`).
-- **`all`**: one line per ticket in `index.md`: key, status, title, and open counts (`T3 Q1 F2 I1`), counted from each
-  `ticket.md`. Then open inbox items.
+- **`all`**: for each workspace, a heading with its name, then one line per ticket in its `index.md`: key, status,
+  title, and open counts (`T3 Q1 F2 I1`), counted from each `ticket.md`; then that workspace's open inbox items.
+  With a single workspace, omit the heading.
 
 Items only, no commentary or suggestions.

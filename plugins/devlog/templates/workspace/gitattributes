@@ -1,0 +1,3 @@
+# Append-only files: keep both sides on concurrent appends from different machines.
+**/log.md merge=union
+inbox.md merge=union

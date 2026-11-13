@@ -15,23 +15,24 @@ Ask about any of this in a session with `/devlog:help <question>`.
 5. [Capturing items](#capturing-items)
 6. [The ticket files](#the-ticket-files)
 7. [Working across machines](#working-across-machines)
-8. [Configuration](#configuration)
-9. [How it works](#how-it-works)
-10. [Troubleshooting](#troubleshooting)
-11. [Not built yet](#not-built-yet)
+8. [Workspaces](#workspaces)
+9. [Configuration](#configuration)
+10. [How it works](#how-it-works)
+11. [Troubleshooting](#troubleshooting)
+12. [Not built yet](#not-built-yet)
 
 ## Where things live
 
 | What | Default location | Set by |
 |---|---|---|
-| Data repo: tickets, logs, inbox | `~/devlog` | `DEVLOG_DIR` |
+| Data repos (workspaces): tickets, logs, inbox | `~/devlog` | `WORKSPACE_<name>` entries, or `DEVLOG_DIR` for a single repo |
 | Scratch: temporary files, safe to delete | `~/.cache/devlog` (`$XDG_CACHE_HOME/devlog`) | `DEVLOG_SCRATCH` |
 | Config file | `~/.config/devlog/config` (`$XDG_CONFIG_HOME/devlog/config`) | `DEVLOG_CONFIG` env var |
 | Plugin repo (this marketplace) | `~/src/claude-devlog` | the `devlog-local` marketplace path in `~/.claude/settings.json` |
 | The plugin itself | `<plugin repo>/plugins/devlog` | |
 
-`/devlog:configure` (or `devlog.sh config`) shows the effective values and where each came from. All three locations
-are per machine; the config file is not synced.
+`/devlog:configure` (or `devlog.sh config`) shows the effective values and where each came from. All of these are
+per machine; the config file is not synced.
 
 ## Quick start
 
@@ -118,12 +119,15 @@ the answer and logs it.
 **Another ticket**: start the capture with its key (`DL-1 q: …`, `fu for DL-1: …`). It goes to that ticket, the
 current ticket stays as it is, and the acknowledgement includes the key (`→ DL-1 Q2`). The ticket must already exist.
 
-**No current ticket** (no key from the branch or `devlog.ticket`, nothing picked): items go to `inbox.md` with `N` IDs.
+**No current ticket** (no key from the branch or `devlog.ticket`, nothing picked): items go to the inbox of the code
+repo's workspace (see [Workspaces](#workspaces)) with `N` IDs.
 
 ## The ticket files
 
+Each workspace (or the single `DEVLOG_DIR`) has this layout:
+
 ```
-<DEVLOG_DIR>/
+<workspace>/
   README.md              formats and ID rules (the reference Claude reads)
   index.md               one line per ticket: status and title
   inbox.md               items not tied to a ticket
@@ -141,12 +145,13 @@ current ticket stays as it is, and the acknowledgement includes the key (`→ DL
 
 ## Working across machines
 
-The data repo is plain git. Every sync commits locally first. Pull and push happen only when **both** hold:
+Each data repo (workspace) is plain git and syncs on its own. Every sync commits locally first. Pull and push happen
+only when **both** hold:
 
-1. the data repo has an `origin` remote, and
+1. that repo has an `origin` remote, and
 2. `1.1.1.1` answers a ping within 2 seconds.
 
-Otherwise the sync line says why it was skipped (`no origin remote`, `offline`), and the commits wait for the next
+Otherwise its sync line (prefixed with the workspace name when there are several) says why it was skipped (`no origin remote`, `offline`), and the commits wait for the next
 sync. At session end, skips and failures other than a missing `origin` (which is normal for a local-only setup) are
 also noted in the ticket's `log.md`.
 
@@ -155,7 +160,66 @@ resolve by hand in the data repo (`git pull --rebase`, fix, `git rebase --contin
 git's `union` merge, so appends made on two machines at once merge without conflict.
 
 **Adding a remote** (you manage these): `git -C ~/devlog remote add origin <url>`, then `/devlog:sync`.
-**Second machine**: clone the data repo and the plugin repo, then register the plugin there (next section).
+**Second machine**: clone the data repos and the plugin repo, add the same workspaces there
+(`devlog.sh workspace add …` on an existing clone just registers it), set `devlog.workspace` / `devlog.ticket` in code
+repos that need them, then register the plugin (see [Registering the plugin](#registering-the-plugin)).
+
+## Workspaces
+
+A workspace is a separate data repo with its own remote, for keeping kinds of work apart: say personal projects in
+`~/devlog` pushing to your own GitHub, and work for an employer in `~/devlog-enerflo` pushing wherever that work
+belongs. Nothing from one workspace is ever written into another, so dropping one (leaving a job) means deleting one
+directory and one config entry, with no trace in the others or their history.
+
+**Routing by ticket prefix.** Each workspace lists the ticket prefixes it owns; a key with any other prefix goes to the
+default workspace. Because routing follows the key, not the repo you're in, `DL-1 todo: …` typed in a work session
+still lands in the personal workspace.
+
+| Ticket | Goes to |
+|---|---|
+| `EN-5722`, `EF-12` | the workspace listing `EN` / `EF` |
+| `DL-1`, anything else | the default workspace |
+
+**Inbox items** (no ticket) go to the code repo's workspace: its `devlog.workspace` git config if set, else the
+default. Set it once per clone in work repos so stray work thoughts land in the work inbox:
+
+```
+git -C ~/src/enerflo-next config devlog.workspace enerflo
+```
+
+**Setting up.** In the config file:
+
+```
+WORKSPACE_personal=~/devlog
+WORKSPACE_enerflo=~/devlog-enerflo
+PREFIXES_enerflo=EN EF
+DEFAULT_WORKSPACE=personal
+```
+
+or with the script (`/devlog:configure workspace …` does the same with confirmation steps):
+
+```
+devlog.sh workspace add personal ~/devlog             # existing repo: just registered
+devlog.sh workspace add enerflo ~/devlog-enerflo EN EF # new path: repo created and seeded
+devlog.sh workspace default personal
+devlog.sh workspace prefixes enerflo EN EF
+devlog.sh workspace for EN-5722                        # → enerflo
+devlog.sh workspace                                    # list
+```
+
+The first workspace added becomes the default. With no `WORKSPACE_` entries, devlog uses the single `DEVLOG_DIR` repo
+as before; a `DEVLOG_DIR` environment variable overrides workspaces for that run.
+
+**What you see.** Resume output lists the workspaces and says which one the current ticket is in; `/devlog:status all`
+groups tickets by workspace; sync prints one line per workspace. Commands and captures are otherwise unchanged.
+
+**Dropping a workspace.** `/devlog:configure workspace remove enerflo` unregisters it and, if you confirm, deletes the
+directory. Its remote copy, if any, is yours to delete. Also unset `devlog.workspace` in code repos that pointed at
+it. Separation is per ticket, not per sentence: if a personal ticket's notes mention work by name, that text stays
+where it is.
+
+**Permissions.** Add each workspace's path to the `permissions` block in `~/.claude/settings.json`
+([Registering the plugin](#registering-the-plugin)), or edits there prompt every time.
 
 ## Configuration
 
@@ -163,7 +227,7 @@ git's `union` merge, so appends made on two machines at once merge without confl
 
 | Key | Meaning | Default |
 |---|---|---|
-| `DEVLOG_DIR` | Data repo | `~/devlog` |
+| `DEVLOG_DIR` | The data repo when no workspaces are configured | `~/devlog` |
 | `DEVLOG_SCRATCH` | Scratch directory for temporary files | `${XDG_CACHE_HOME:-~/.cache}/devlog` |
 
 Precedence, highest first: **environment variable**, **config file**, **default**. Use the config file normally; use
@@ -184,6 +248,8 @@ devlog.sh config                          # show effective values and their sour
 devlog.sh config set DEVLOG_DIR ~/notes/devlog
 devlog.sh config unset DEVLOG_SCRATCH     # back to the default
 ```
+
+Workspaces have their own keys and commands; see [Workspaces](#workspaces).
 
 `config set` only records the path. To move existing data as well, use `/devlog:configure`, which asks before moving
 anything.
@@ -218,8 +284,12 @@ The plugin repo's location isn't a devlog setting: Claude Code finds the plugin 
 },
 "enabledPlugins": { "devlog@devlog-local": true },
 "permissions": {
-  "additionalDirectories": ["~/devlog", "~/.cache/devlog"],
-  "allow": ["Read(~/devlog/**)", "Edit(~/devlog/**)", "Read(~/.cache/devlog/**)", "Edit(~/.cache/devlog/**)"]
+  "additionalDirectories": ["~/devlog", "~/devlog-enerflo", "~/.cache/devlog"],
+  "allow": [
+    "Read(~/devlog/**)", "Edit(~/devlog/**)",
+    "Read(~/devlog-enerflo/**)", "Edit(~/devlog-enerflo/**)",
+    "Read(~/.cache/devlog/**)", "Edit(~/.cache/devlog/**)"
+  ]
 }
 ```
 
@@ -248,7 +318,9 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 
 ### Moving things
 
-- **Data repo**: `/devlog:configure DEVLOG_DIR <new path>` offers to move it, records the setting, and shows the
+- **A workspace**: `/devlog:configure workspace move <name> <new path>` offers to move it, re-registers it, and shows
+  the permission lines to update.
+- **Single data repo** (no workspaces): `/devlog:configure DEVLOG_DIR <new path>` offers to move it, records the setting, and shows the
   permission lines to update. By hand: `mv`, `devlog.sh config set DEVLOG_DIR <new>`, update permissions.
 - **Scratch**: same, with `DEVLOG_SCRATCH`. The old directory can simply be deleted.
 - **Plugin repo**: `mv` it, update the `devlog-local` path in `~/.claude/settings.json`, restart Claude Code. A session
@@ -260,9 +332,9 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 |---|---|---|
 | Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
-| Script | `scripts/devlog.sh` | Config, ticket-key parsing, ticket creation, git commit/pull/push, resume context, snapshots. Bash 3.2+, BSD or GNU tools, no `jq`. |
+| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, snapshots. Bash 3.2+, BSD or GNU tools, no `jq`. |
 | Hooks | `hooks/hooks.json` | SessionStart: sync (skipped after `/clear` and compaction) and print the resume context into the session. SessionEnd: git snapshot, commit, push. |
-| Template | `templates/ticket.md` | Skeleton for new tickets. |
+| Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |
 
 **Current ticket**: the key at the start of the branch name (`EN-5722-…` → `EN-5722`), else the repo's
 `devlog.ticket` git config, unless `/devlog:ticket KEY`
@@ -287,7 +359,8 @@ two commands and nothing is lost except the automatic resume summary and the ses
 | `sync skipped: no origin remote` | Expected until you add a remote. |
 | `sync skipped: offline` | 1.1.1.1 didn't answer (offline, or ICMP blocked). Commits are kept; next sync pushes. |
 | `rebase … conflicted` | Two machines edited the same lines. Resolve in the data repo by hand, then `/devlog:sync`. |
-| `Devlog repo not found` | `DEVLOG_DIR` points somewhere without a git repo. Check `devlog.sh config`; clone or `git init` there. |
+| `No devlog repo found` / `sync skipped: no git repo at …` | A workspace (or `DEVLOG_DIR`) points somewhere without a git repo. Check `devlog.sh config`; clone it there, or `devlog.sh workspace add` a new path to create one. |
+| A ticket landed in the wrong workspace | Its prefix isn't listed where you expected. `devlog.sh workspace for <KEY>` shows the routing; `devlog.sh workspace prefixes <name> …` fixes it. Move the existing ticket directory and its `index.md` line by hand. |
 | Commits fail | No git identity on this machine: set `user.name` and `user.email`. |
 
 ## Not built yet
