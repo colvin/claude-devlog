@@ -78,6 +78,7 @@ lists them.
 | Command | Does | Changes files |
 |---|---|---|
 | `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups. Makes it the session's current ticket. | Creates the ticket on first use; sets `active` |
+| `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
 | `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts | No |
