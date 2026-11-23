@@ -31,6 +31,12 @@
 #   sync [MESSAGE]           commit, then pull (rebase) and push each workspace that has an origin, when online
 #   resume [--nosync] [--key KEY] [path]
 #                            sync (unless --nosync), then print resume context for KEY (default: repo ticket)
+#   status [--key KEY | KEY | all]
+#                            read-only view for /devlog:status, in final form: repo-state, then the ticket (Where I
+#                            am, open items, review rollups) and the open inbox count; or, for all, one line per
+#                            ticket with open counts plus open inbox items. No KEY: the repo's ticket; --key KEY
+#                            marks KEY as the current ticket (adds repo-state's branch warning)
+#   status --paths           one line: workspaces, scratch, inbox and the repo's ticket
 #   hook-start               SessionStart hook: resume from local files (no sync, no network)
 #
 # Settings, highest precedence first: environment variable, config file, default.
@@ -113,8 +119,11 @@ ws_configured_names() {
   sed -n 's/^[[:space:]]*WORKSPACE_\([a-z0-9_]*\)[[:space:]]*=.*/\1/p' "$CONFIG_FILE" | awk '!seen[$0]++'
 }
 
+# WS_MODE, when set (by cmd_status, which never changes the config), saves re-reading the config on every call.
+WS_MODE=""
 ws_mode() {
-  if [ "$DEVLOG_SRC" = env ] || [ -z "$(ws_configured_names)" ]; then echo single; else echo multi; fi
+  if [ -n "$WS_MODE" ]; then echo "$WS_MODE"
+  elif [ "$DEVLOG_SRC" = env ] || [ -z "$(ws_configured_names)" ]; then echo single; else echo multi; fi
 }
 
 ws_names() {
@@ -635,6 +644,156 @@ cmd_resume() {
   done
 }
 
+# ---------------------------------------------------------------------------------------------------------------
+# Status: the /devlog:status view, rendered in final form (markdown). Read-only: no sync, no network, no writes.
+# Always exits 0, since a failing command aborts a skill's injected context.
+
+# One ticket.md: title, status, Where I am verbatim, open items by section (checkbox dropped, continuation lines
+# kept), review rollup lines. Checked items and empty sections are left out.
+render_ticket() { # FILE WORKSPACE-LABEL
+  awk -v ws="$2" -v key="$3" '
+    function flush() { if (body != "") out = out "\n### " sec "\n" body; body = "" }
+    NR == 1 { title = $0; sub(/^#[ \t]*[^ \t]+[ \t]*/, "", title); sub(/^—[ \t]*/, "", title); next }
+    sec == "" && /^status:/ { st = $0; sub(/^status:[ \t]*/, "", st); next }
+    /^## / { flush(); sec = substr($0, 4); isopen = 0; next }
+    sec == "" { next }
+    sec == "Where I am" {
+      if ($0 ~ /^<!--.*-->$/) next
+      if (NF) { for (; pending > 0; pending--) body = body "\n"; body = body $0 "\n" } else if (body != "") pending++
+      next
+    }
+    sec == "Reviews" { if (/^- /) body = body $0 "\n"; next }
+    /^- \[[xX]\]/ { isopen = 0; next }
+    /^- / { isopen = 1; line = $0; sub(/^- \[ \][ \t]*/, "- ", line); body = body line "\n"; next }
+    /^[ \t]+[^ \t]/ { if (isopen) body = body $0 "\n"; next }
+    { isopen = 0 }
+    END {
+      flush()
+      printf "## %s%s\nstatus: %s%s\n%s", key, (title != "" ? " — " title : ""), (st != "" ? st : "unknown"),
+        (ws != "" ? " · workspace: " ws : ""), out
+    }
+  ' "$1"
+}
+
+# Open items in an inbox.md, checkbox dropped.
+inbox_items() {
+  awk '/^- \[[xX]\]/ { isopen = 0; next }
+    /^- / { isopen = 1; sub(/^- \[ \][ \t]*/, "- "); print; next }
+    /^[ \t]+[^ \t]/ { if (isopen) print; next }
+    { isopen = 0 }' "$1" 2>/dev/null
+}
+
+# A workspace's index.md, one line per ticket with open counts from its ticket.md, then its open inbox items.
+# One awk process per workspace, however many tickets.
+render_index() { # DIR
+  awk -v dir="$1" '
+    function counts(f,   l, t, q, u, i) {
+      t = q = u = i = 0
+      if ((getline l < f) < 0) return " · no ticket.md"
+      do {
+        if (l ~ /^- \[ \] T[0-9]/) t++
+        else if (l ~ /^- \[ \] Q[0-9]/) q++
+        else if (l ~ /^- \[ \] F[0-9]/) u++
+        else if (l ~ /^- I[0-9]/) i++
+      } while ((getline l < f) > 0)
+      close(f)
+      l = (t ? " T" t : "") (q ? " Q" q : "") (u ? " F" u : "") (i ? " I" i : "")
+      return l != "" ? " ·" l : ""
+    }
+    /^- \[/ {
+      key = $0; sub(/^- \[/, "", key); sub(/\].*/, "", key)
+      rest = $0; sub(/^- \[[^]]*\]\([^)]*\)[ \t]*/, "", rest); sub(/^—[ \t]*/, "", rest)
+      st = rest; title = ""
+      if (match(rest, /[ \t]*—[ \t]*/)) { st = substr(rest, 1, RSTART - 1); title = substr(rest, RSTART + RLENGTH) }
+      sub(/[ \t]+$/, "", title)
+      print "- " key " · " st (title != "" ? " · " title : "") counts(dir "/tickets/" key "/ticket.md")
+      n++
+    }
+    END {
+      if (!n) print "No tracked tickets."
+      f = dir "/inbox.md"
+      while ((getline l < f) > 0) {
+        if (l ~ /^- \[[xX]\]/) { isopen = 0; continue }
+        if (l ~ /^- /) { isopen = 1; sub(/^- \[ \][ \t]*/, "- ", l) }
+        else if (!(isopen && l ~ /^[ \t]+[^ \t]/)) { isopen = 0; continue }
+        if (!m++) print "\n### Inbox"
+        print l
+      }
+    }
+  ' "$1/index.md" 2>/dev/null || echo "No index.md in $1."
+}
+
+# Repo-state lines as separate markdown paragraphs.
+status_repo() { cmd_repo_state "$@" | awk 'NR > 1 { print "" } { print }'; }
+
+# One line for later use in the session (not shown): workspaces, scratch, inbox and the current ticket.
+status_paths() {
+  local name p def line="" key
+  def=$(ws_default)
+  for name in $(ws_names); do
+    p=$(ws_prefixes "$name")
+    if [ "$WS_MODE" = single ]; then line="devlog dir $(ws_dir "$name")"
+    else line="${line:+$line, }$name $(ws_dir "$name")${p:+ (prefixes $p)}$([ "$name" = "$def" ] && echo ' (default)')"
+    fi
+  done
+  [ "$WS_MODE" = multi ] && line="workspaces: $line"
+  key=$(ticket_from_path "$PWD")
+  echo "$line; scratch $SCRATCH; inbox $(ws_dir "$(ws_for_path "$PWD")")/inbox.md; current ticket (repo): ${key:-none}"
+}
+
+cmd_status() {
+  local arg="" key="" current="" name file label dir n any=""
+  WS_MODE=$(ws_mode)
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --paths) status_paths; return 0 ;;
+      --key) shift; key=$(upper "${1:-}"); current=1 ;;
+      [aA][lL][lL]) arg=all ;;
+      *) if printf '%s\n' "$1" | grep -qxE "$KEY_RE"; then key=$(upper "$1")
+         else echo "Unknown argument: $1 (expected a ticket key or all)."; return 0; fi ;;
+    esac
+    shift
+  done
+  for name in $(ws_names); do [ -d "$(ws_dir "$name")/.git" ] && any=1; done
+  if [ -z "$any" ]; then
+    echo "No devlog repo found ($(for n in $(ws_names); do ws_dir "$n"; done | tr '\n' ' ')); see devlog.sh config."
+    return 0
+  fi
+
+  if [ "$arg" = all ]; then
+    status_repo
+    for name in $(ws_names); do
+      echo
+      [ "$WS_MODE" = multi ] && printf '## %s\n' "$name"
+      render_index "$(ws_dir "$name")"
+    done
+    return 0
+  fi
+
+  if [ -z "$key" ]; then key=$(ticket_from_path "$PWD"); current=1; fi
+  if [ -z "$key" ]; then
+    status_repo
+    echo
+    echo "No current ticket: no ticket key in the branch or devlog.ticket git config."
+  else
+    status_repo ${current:+--key "$key"}
+    echo
+    name=$(ws_for_key "$key")
+    dir=$(ws_dir "$name")
+    file="$dir/tickets/$key/ticket.md"
+    [ "$WS_MODE" = multi ] && label="$name" || label=""
+    if [ -f "$file" ]; then
+      render_ticket "$file" "$label" "$key"
+    else
+      echo "## $key"
+      echo "Not tracked yet${label:+ (workspace $label)}; /devlog:ticket starts it."
+    fi
+  fi
+  n=$(inbox_items "$(ws_dir "$(ws_for_path "$PWD")")/inbox.md" | grep -c '^- ')
+  [ "$n" -gt 0 ] 2>/dev/null && printf '\nInbox: %s open\n' "$n"
+  return 0
+}
+
 # Read the hook's JSON stdin (if any) and pull out a top-level string field without jq.
 HOOK_INPUT=""
 read_hook_input() {
@@ -660,6 +819,7 @@ case "$cmd" in
   sync) cmd_sync "${1:-}" ;;
   repo-state) cmd_repo_state "$@" ;;
   resume) cmd_resume "$@" ;;
+  status) cmd_status "$@" ;;
   hook-start) cmd_hook_start ;;
   *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2 ;;
 esac

@@ -41,8 +41,9 @@ pick it up later with nothing lost. You assist; you don't steer.
 ## Where things live
 
 The session-start context (or `/devlog:ticket`) gives the workspaces, the scratch directory, the inbox path and the
-current ticket. If neither has run this session, invoke the `devlog:status` skill first; it is read-only and prints
-them. Never assume default paths: they are configurable.
+current ticket. If neither has run this session, invoke the `devlog:status` skill; it is read-only and its context
+line gives them. It runs the rest of that turn on a small model, so do the turn's other work first and invoke it last,
+just before recording. Never assume default paths: they are configurable.
 
 **Workspaces** are separate data repos (e.g. personal and work), kept apart so one can be deleted without trace in
 another. A ticket lives in the workspace whose prefixes include its key's prefix (`EN-5722` → the workspace listing

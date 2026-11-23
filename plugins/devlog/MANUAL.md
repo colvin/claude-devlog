@@ -106,7 +106,7 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 | `/devlog:implement [KEY] <request \| Tn …>` | Alias for `/devlog:delegate implement` | As `/devlog:delegate` |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
-| `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo) | No |
+| `/devlog:status [KEY \| all]` | Read-only view of one ticket (Where I am, open items, review rollups, open inbox count), or one line per ticket with open counts plus each workspace's open inbox items, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo). `devlog.sh status` renders the view before the skill runs, and a small model relays it, so it costs no tool calls; it shows the repo's ticket, or the one `/devlog:ticket` made current this session | No |
 | `/devlog:capture [KEY] <type> <text>` | Explicit capture; types `todo`/`t`, `q`, `fu`, `idea`/`i`; optional ticket key first. For sessions without the persona. | Yes |
 | `/devlog:sync` | Commit, then pull and push if possible | Commits |
 | `/devlog:configure [KEY PATH]` | Show or change locations; can move existing data | Config file; optionally moves directories |
@@ -633,7 +633,7 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. |
 | Agents | `agents/*.md` | The architect (`architect.md`, `devlog:architect`) owns each ticket's design spec; spawned by `/devlog:design`, `/devlog:ask` and `/devlog:review`. The implementer (`implementer.md`) makes code changes, spawned by `/devlog:delegate` and `/devlog:review implement`; the analyst (`analyst.md`) investigates read-only, spawned by `/devlog:delegate`. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
-| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`). Bash 3.2+, BSD or GNU tools, no `jq`. |
+| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`). Bash 3.2+, BSD or GNU tools, no `jq`. |
 | Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. |
 | Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |
 
