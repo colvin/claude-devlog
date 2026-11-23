@@ -13,8 +13,8 @@ Question: `$ARGUMENTS`
 2. If the question is about this machine's actual setup (where things are, what's configured, whether the plugin is
    registered), also run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh config` (exactly this form) and use its output.
 3. If the manual doesn't cover an internal detail, read the relevant file under `${CLAUDE_PLUGIN_ROOT}`
-   (`scripts/devlog.sh`, `skills/*/SKILL.md`, `output-styles/assistant.md`, `hooks/hooks.json`) and answer from that,
-   saying it came from the implementation rather than the manual.
+   (`scripts/devlog.sh`, `skills/*/SKILL.md`, `agents/*.md`, `output-styles/assistant.md`, `hooks/hooks.json`) and
+   answer from that, saying it came from the implementation rather than the manual.
 4. If neither covers it, say so. Don't guess about behaviour.
 
 **No question given:** give a short orientation: one sentence on what devlog is, the quick start steps, the command

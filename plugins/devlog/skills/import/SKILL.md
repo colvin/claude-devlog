@@ -15,6 +15,10 @@ Arguments: `$ARGUMENTS`
 The source document is read-only: never edit, move or delete it. Its content goes only into the ticket's own
 workspace, never the inbox or another workspace.
 
+Architecture and design documents (a spec, a design doc, an ADR) aren't status documents: they go into the ticket's
+spec with `/devlog:design [KEY] <path>`. If that's what the document is, say so and stop. If it mixes both, import
+the status parts and mention `/devlog:design` for the design content.
+
 1. Key and path. If the first word is shaped `LETTERS-NUMBER` (any case), it's the key, uppercased, and the rest is
    the path; otherwise it's all the path and the key is the output of `devlog.sh ticket`. From a plain request
    ("import ~/notes/progress.md into EN-6000"), take both from the wording. No key: ask which ticket. No path: ask for

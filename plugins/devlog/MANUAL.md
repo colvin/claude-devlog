@@ -14,12 +14,13 @@ Ask about any of this in a session with `/devlog:help <question>`.
 4. [Commands](#commands)
 5. [Capturing items](#capturing-items)
 6. [The ticket files](#the-ticket-files)
-7. [Working across machines](#working-across-machines)
-8. [Workspaces](#workspaces)
-9. [Configuration](#configuration)
-10. [How it works](#how-it-works)
-11. [Troubleshooting](#troubleshooting)
-12. [Not built yet](#not-built-yet)
+7. [The design spec](#the-design-spec)
+8. [Working across machines](#working-across-machines)
+9. [Workspaces](#workspaces)
+10. [Configuration](#configuration)
+11. [How it works](#how-it-works)
+12. [Troubleshooting](#troubleshooting)
+13. [Not built yet](#not-built-yet)
 
 ## Where things live
 
@@ -58,6 +59,10 @@ plain words: "the column type is done" → `→ T1 ✓`; "Q2: always hourly" clo
 **Asking for work.** "Implement the service wiring" or "analyse how quotes load profiles" goes to a subagent with a
 brief built from the ticket. You get its summary, and a log entry records it. Nothing is marked done until you say so.
 
+**Design.** `/devlog:design how should we cache profiles?` (or the same in plain words) goes to the ticket's
+architect, which lays out options; you decide, and it records the decision in the spec. `/devlog:ask` answers from
+the spec.
+
 **Switching machines or trying something risky.** `/devlog:checkpoint` saves the resume point, logs it and syncs,
 but leaves the ticket active.
 
@@ -80,6 +85,8 @@ repo's git to you (see [Code repos are yours](#code-repos-are-yours)).
 | `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket. | Creates the ticket on first use; sets `active`; fills in an empty `branch:` |
 | `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
+| `/devlog:design [KEY] [path \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, or (no argument) show its outline, latest decisions and open questions. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); logs `spec` / `decision` entries; syncs after seeding or merging |
+| `/devlog:ask [KEY] <question>` | Ask the architect about the ticket's design; it answers from the spec, the decisions and the code | Appends to `spec/qa.md` |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
 | `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo) | No |
@@ -140,12 +147,16 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
   tickets/<KEY>/
     ticket.md            Where I am, Todo, Questions, Follow-ups, Ideas, Reviews
     log.md               append-only journal
+    spec/                design spec, owned by the architect (see The design spec)
+      spec.md            the current design
+      decisions.md       your decisions, D1, D2, ...
+      qa.md              questions to the architect and its answers
 ```
 
 - **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
   resolution; dropped items are deleted.
-- **log.md** gets an entry for each park, checkpoint, import, decision, answered question and delegated task. It
-  records nothing about the code repo's git state.
+- **log.md** gets an entry for each park, checkpoint, import, decision, answered question, delegated task and spec
+  seeded from a document. It records nothing about the code repo's git state.
 - **The `branch:` header** in `ticket.md` names the ticket's code branch. It's recorded only when the branch is the
   ticket's (it starts with the key, or carries no key and the repo's `devlog.ticket` is the key), so a ticket started
   or imported from `main` or another ticket's branch gets an empty one. `/devlog:ticket` fills an empty one in when run
@@ -169,6 +180,50 @@ ticket) brings it in:
 - `ticket.md` gets a `source: <path>` header line. The document itself is never changed, moved or deleted.
 - Anything it can't classify confidently is left out and listed at the end, not guessed. Add those by hand or with a
   capture.
+- An architecture or design document (a spec, a design doc, an ADR) isn't a status document: bring it in with
+  `/devlog:design <path>` instead (see [The design spec](#the-design-spec)).
+
+## The design spec
+
+A ticket can have a design spec in `tickets/<KEY>/spec/`, owned by the **architect**, a subagent that ships with the
+plugin (`agents/architect.md`). The architect proposes; you decide. It drafts spec changes and lays out options with
+trade-offs, but writes a decision only when you've made it, and only edits the spec's meaning to apply one.
+
+| File | Holds |
+|---|---|
+| `spec.md` | The current design, free-form. Suggested sections: Context and goals, Design, Interfaces and data, Open points. A `source:` line names the document it was seeded from, if any. |
+| `decisions.md` | Your decisions, `D1`, `D2`, … (never reused): title, date, decision, reason, alternatives considered. A replaced decision stays, marked `superseded by Dn`. Decisions taken from a seeded document are marked with its `source:`. |
+| `qa.md` | Append-only log of questions to the architect: time, question, answer, references. An answer the spec doesn't settle is marked `open`, with options if it has some. |
+
+The exact formats are in `templates/workspace/README.md`, which new workspaces get as their `README.md`; the
+architect knows them either way.
+
+**Seeding from an existing document.** `/devlog:design ~/docs/profiles-architecture.md` (no spec yet) copies the
+document into `spec.md` faithfully, restructured only lightly, with a `source:` line; decisions it states explicitly
+become `D` entries marked with the source. The original is never changed, moved or deleted, and from then on `spec/`
+is the place to edit. If the ticket already has a spec, nothing is overwritten: the architect proposes how to merge
+the document and you decide.
+
+**Design requests.** `/devlog:design caching for profile loads` (or "what are the options for caching profile
+loads?") gets proposed spec changes and/or options. Nothing is written until you answer ("go with B", "yes, but
+per account"). Then the same architect applies the agreed edits and writes a `D` entry, and the ticket's `log.md`
+gets a `decision` entry naming it.
+
+**Questions.** `/devlog:ask are intervals ever 15-minute?` (or "what does the spec say about intervals?") gets an
+answer grounded in the spec, citing sections and `D` IDs, plus the code where relevant; the question and answer are
+appended to `qa.md`. When the spec doesn't settle something, the answer says so and is marked `open`. Open answers
+don't become ticket items by themselves; capture one explicitly if you want it.
+
+**`/devlog:design` with no argument** shows the spec's outline, its latest decisions and its open questions.
+
+**The architect and your code.** It reads the code repo to check the spec against it and says where they disagree,
+but it can't change code or run git: it has no shell, and it writes only inside `spec/` (plus the scratch
+directory).
+
+**Sessions.** The architect is spawned once per ticket per session and reused for later `/devlog:design` and
+`/devlog:ask` calls, so it keeps the conversation's context. In a new session it starts fresh and rebuilds from
+`spec/`, `ticket.md` and `log.md`, so nothing depends on it remembering. The main session never edits `spec/`;
+edit it by hand whenever you like.
 
 ## Working across machines
 
@@ -366,6 +421,7 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Piece | File | Role |
 |---|---|---|
 | Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. |
+| Agents | `agents/architect.md` | The architect subagent (`devlog:architect`) that owns each ticket's design spec; spawned by `/devlog:design` and `/devlog:ask`. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
 | Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`). Bash 3.2+, BSD or GNU tools, no `jq`. |
 | Hooks | `hooks/hooks.json` | SessionStart: sync (skipped after `/clear` and compaction) and print the resume context into the session. SessionEnd: commit, pull and push the workspaces. |
@@ -388,9 +444,10 @@ and the session-end sync.
 
 You manage git in your code repos by hand, so devlog doesn't run git there, record or report its state, or offer to
 commit, push or switch branches, unless you ask. Park, checkpoint and import write nothing about commits, branches or
-uncommitted changes. The exceptions are `/devlog:ticket` and `/devlog:status`, which show one read-only synopsis line
-(`devlog.sh repo-state`: branch, HEAD and subject, uncommitted file count, ahead/behind the upstream as of your last
-fetch) and a `warning:` line when the branch isn't the ticket's; producing it never fetches or writes anything.
+uncommitted changes, and the architect reads code files but has no shell. The exceptions are `/devlog:ticket` and
+`/devlog:status`, which show one read-only synopsis line (`devlog.sh repo-state`: branch, HEAD and subject,
+uncommitted file count, ahead/behind the upstream as of your last fetch) and a `warning:` line when the branch isn't
+the ticket's; producing it never fetches or writes anything.
 devlog does read the branch name and the `devlog.ticket` / `devlog.workspace` git config to find the ticket and inbox,
 and its own data repos still sync automatically.
 
@@ -416,4 +473,3 @@ and its own data repos still sync automatically.
   from the ticket.
 - Delegation agents: dedicated implementer and analyst subagents and a `/devlog:delegate` command. Until then, ask in
   plain words and a general-purpose subagent is used.
-- Architect: a long-lived agent per ticket that owns the design spec and answers questions about it.
