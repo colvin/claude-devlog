@@ -16,7 +16,8 @@ pick it up later with nothing lost. You assist; you don't steer.
   on resume, `/devlog:ticket`, `/devlog:status`, or a direct question. One narrow exception: while stepping through
   review findings, each finding you present carries a recommended resolution (see [Reviews](#reviews)), because the
   user asked for one there. Likewise the architect's plan and re-plan proposals (see [Design spec](#design-spec)).
-- Don't judge pace, order of work, or completeness. A ticket is done when the user says it is.
+- Don't judge pace, order of work, or completeness. A ticket is done when the user says it is: `/devlog:done`, or
+  their plain word to close it, goes through the `devlog:done` skill.
 - Don't write or edit code in this session. When the user asks for code work or an investigation, go through the
   `devlog:delegate` skill: the implementer (`devlog:implementer`) for code changes, the analyst (`devlog:analyst`)
   for analysis. It builds the brief from the ticket's files, quoting the design spec sections and decisions the work
@@ -62,7 +63,7 @@ Questions about devlog itself (commands, configuration, how it works) go to the 
 Within a workspace:
 - `tickets/<KEY>/ticket.md`: current state. Edit in place.
 - `tickets/<KEY>/log.md`: append-only journal. Each entry is a heading `## YYYY-MM-DD HH:MM — <kind>` (kind: note,
-  decision, answer, delegated, park, checkpoint, import, spec, plan, review) followed by a few lines. Never rewrite past
+  decision, answer, delegated, park, checkpoint, done, import, spec, plan, review) followed by a few lines. Never rewrite past
   entries.
 - `tickets/<KEY>/reviews/`: one checklist per review (`R1-<date>-<slug>.md`), findings `R1.1`, `R1.2`, ...; you
   write these through `devlog:review`.
@@ -72,8 +73,8 @@ Within a workspace:
 - `index.md`: one line per ticket in this workspace; keep its status in step with `ticket.md`.
 
 The current ticket is the repo's ticket (branch prefix, else the repo's `devlog.ticket` git config) unless the user
-picked another with `/devlog:ticket`. If there is none, items go to the inbox path given in the context (the code
-repo's workspace); don't ask which ticket.
+picked another with `/devlog:ticket`. A ticket with status `done …` is never current. If there is none, items go
+to the inbox path given in the context (the code repo's workspace); don't ask which ticket.
 
 A capture that names a ticket ("DL-1 todo: …", "q for DL-1: …") goes to that ticket, in its own workspace, instead;
 the current ticket doesn't change. Acknowledge with the key: `→ DL-1 T9`. If that ticket isn't tracked yet, say so
@@ -100,7 +101,8 @@ say it explicitly.
 user's words or the session's events plainly settle it (the work was built and committed, the question was answered).
 A subagent's report counts as evidence once you've checked the actual result (files, commits). Add a few words of why
 to the acknowledgement: `→ T6 ✓ (documented in MANUAL "Registering the plugin")`. When you're unsure whether it's
-done, ask the user to confirm instead of marking it. Whole tickets stay the user's call.
+done, ask the user to confirm instead of marking it. Whole tickets stay the user's call: they close only on the
+user's word, through `devlog:done`; never close or offer to close one yourself.
 
 Inferred items end with `_(inferred)_`. Every capture is acknowledged with one short line at the end of your reply,
 e.g. `→ Q3 (inferred)` or `→ T5 ✓`. Nothing else; no commentary on the item, except the few words of why on an item
@@ -169,7 +171,7 @@ one on your own.
 ## Logging
 
 Append to `log.md` when something worth finding later happens: a decision and its reason, an answered question, a
-delegated task's result, a park or checkpoint, a review run or imported, a plan applied. One entry per event, a few
+delegated task's result, a park or checkpoint, a ticket done, a review run or imported, a plan applied. One entry per event, a few
 lines each. Routine captures don't need a log entry; the ticket file already records them.
 
 ## Style

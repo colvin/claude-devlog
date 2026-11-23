@@ -30,12 +30,14 @@
 #   commit [MESSAGE]         commit all changes in every workspace
 #   sync [MESSAGE]           commit, then pull (rebase) and push each workspace that has an origin, when online
 #   resume [--nosync] [--key KEY] [path]
-#                            sync (unless --nosync), then print resume context for KEY (default: repo ticket)
+#                            sync (unless --nosync), then print resume context for KEY (default: repo ticket); a
+#                            done ticket gets one line saying so instead
 #   status [--key KEY | KEY | all]
 #                            read-only view for /devlog:status, in final form: repo-state, then the ticket (Where I
 #                            am, open items, review rollups) and the open inbox count; or, for all, one line per
-#                            ticket with open counts plus open inbox items. No KEY: the repo's ticket; --key KEY
-#                            marks KEY as the current ticket (adds repo-state's branch warning)
+#                            ticket with open counts (done tickets on one `Done:` line per workspace) plus open
+#                            inbox items. No KEY: the repo's ticket; --key KEY marks KEY as the current ticket (adds
+#                            repo-state's branch warning)
 #   status --paths           one line: workspaces, scratch, inbox and the repo's ticket
 #   hook-start               SessionStart hook: resume from local files (no sync, no network)
 #
@@ -344,6 +346,11 @@ recorded_branch() {
   awk '/^branch:/ { sub(/^branch:[ \t]*/, ""); sub(/[ \t]*·.*$/, ""); print; exit }' "$1" 2>/dev/null
 }
 
+# The status recorded in a ticket.md header (`status: done 2026-11-23`); empty if none.
+ticket_status() {
+  awk '/^## / { exit } /^status:/ { sub(/^status:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$1" 2>/dev/null
+}
+
 # Create the ticket if missing. On an existing ticket whose recorded branch is empty, fill it in when the branch at
 # path is the ticket's. Never records an unrelated branch.
 cmd_init_ticket() {
@@ -584,7 +591,7 @@ cmd_hook_start() {
 }
 
 cmd_resume() {
-  local cwd="$PWD" nosync="" key="" file name inbox_ws any=""
+  local cwd="$PWD" nosync="" key="" file name inbox_ws any="" st
   while [ $# -gt 0 ]; do
     case "$1" in
       --nosync) nosync=1 ;;
@@ -622,6 +629,8 @@ cmd_resume() {
     file="$DEVLOG/tickets/$key/ticket.md"
     if [ ! -f "$file" ]; then
       echo "Current ticket: $key, workspace $WS (not tracked yet; /devlog:ticket starts it)."
+    elif st=$(ticket_status "$file") && [ "${st%% *}" = done ]; then
+      echo "Current ticket: none ($key, workspace $WS, is $st; /devlog:ticket $key shows it and offers to reopen it)."
     else
       echo "Current ticket: $key, workspace $WS ($file)"
       echo
@@ -683,8 +692,8 @@ inbox_items() {
     { isopen = 0 }' "$1" 2>/dev/null
 }
 
-# A workspace's index.md, one line per ticket with open counts from its ticket.md, then its open inbox items.
-# One awk process per workspace, however many tickets.
+# A workspace's index.md, one line per ticket with open counts from its ticket.md, then a `Done: KEY, KEY` line for
+# its done tickets (none: no line), then its open inbox items. One awk process per workspace, however many tickets.
 render_index() { # DIR
   awk -v dir="$1" '
     function counts(f,   l, t, q, u, i) {
@@ -706,11 +715,13 @@ render_index() { # DIR
       st = rest; title = ""
       if (match(rest, /[ \t]*—[ \t]*/)) { st = substr(rest, 1, RSTART - 1); title = substr(rest, RSTART + RLENGTH) }
       sub(/[ \t]+$/, "", title)
+      if (st ~ /^done([ \t]|$)/) { done = done (done != "" ? ", " : "") key; next }
       print "- " key " · " st (title != "" ? " · " title : "") counts(dir "/tickets/" key "/ticket.md")
       n++
     }
     END {
-      if (!n) print "No tracked tickets."
+      if (done != "") print (n ? "\n" : "") "Done: " done
+      else if (!n) print "No tracked tickets."
       f = dir "/inbox.md"
       while ((getline l < f) > 0) {
         if (l ~ /^- \[[xX]\]/) { isopen = 0; continue }

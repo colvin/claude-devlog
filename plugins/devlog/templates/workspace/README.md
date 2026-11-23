@@ -20,6 +20,27 @@ tickets/<KEY>/
     vetting.md            what vetting a divergence found, V1, V2, ...
 ```
 
+## Ticket status
+
+Each `ticket.md` has a `status:` header line, and each ticket has one line in `index.md` carrying the same status:
+
+```
+- [DL-1](tickets/DL-1/ticket.md) — active — devlog development
+- [EN-5722](tickets/EN-5722/ticket.md) — done 2026-11-23 — Normalized profiles
+```
+
+| Status | Set by |
+|---|---|
+| `active` | `/devlog:ticket` (a new ticket, or resuming a parked one, or reopening a done one) |
+| `parked` | `/devlog:park` |
+| `done YYYY-MM-DD` | `/devlog:done`, only on the user's word |
+
+Closing a ticket adds a `Done YYYY-MM-DD: <note>` line at the end of **Where I am** and a `done` entry in `log.md`
+(the note, open items left, follow-ups moved to the inbox). Follow-ups moved to the inbox are closed in place, `- [x]
+F2 ... → moved to inbox N7`, and the inbox item names its source: `- [ ] N7 ... (from DL-1 F2)`. Reopening sets the
+status back to `active` and logs a `note` entry, `reopened`. `/devlog:status all` lists done tickets on one `Done:`
+line per workspace instead of one line each.
+
 ## Item IDs
 
 Items in `ticket.md` carry a per-ticket ID by type, numbered upward and never reused:
@@ -235,7 +256,8 @@ couldn't determine. An implemented review batch is a `delegated` entry too (see 
 
 ## Sync
 
-Commits happen when `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:import` or `/devlog:sync` run,
+Commits happen when `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:done`, `/devlog:import` or
+`/devlog:sync` run,
 when `/devlog:design` seeds or merges a document or applies a plan, and when `/devlog:review` runs or imports a review. The plugin's
 hooks never sync; ending a session leaves uncommitted edits on disk, and the next sync commits them as `devlog:
 leftover changes`. Push and pull happen only when this repo has an `origin` remote and `1.1.1.1` answers a ping;

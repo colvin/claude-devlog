@@ -2,7 +2,7 @@
 name: ticket
 description: Start or resume tracking a ticket and show where the user left off. Use when the user runs /devlog:ticket, or asks to pick up, resume, or switch to a ticket.
 argument-hint: "[TICKET-KEY]"
-allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Read, Edit, Write
+allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Read, Edit, Write, AskUserQuestion
 ---
 
 # Start or resume a ticket
@@ -26,7 +26,7 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
    - Add `- [<KEY>](tickets/<KEY>/ticket.md) — active — <title>` to that workspace's `index.md` (the directory
      above `tickets/`).
 5. If it's tracked with status `parked`, set `status: active` in `ticket.md` and in its line in that workspace's
-   `index.md`.
+   `index.md`. If its status is `done …`, change nothing yet; see step 8.
 6. Run `devlog.sh repo-state --key <KEY>` from the working directory. It prints a read-only synopsis of the code
    repo's git state, plus a `warning:` line when the current branch isn't the ticket's recorded branch. Show it; don't
    write it to any file.
@@ -36,6 +36,17 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
    - **Where I am**, verbatim
    - open items grouped by section (IDs and text only; omit empty sections)
    - review rollup lines (under `## Reviews`) verbatim, if any
-   This ticket is now the current ticket for the session; captures go to it.
+   This ticket is now the current ticket for the session; captures go to it. (A done ticket: also show its `status:`
+   line, and it isn't current unless step 8 reopens it.)
+8. **Done ticket** (status `done …`): after showing it, ask with the AskUserQuestion tool (load it with ToolSearch
+   first if it's deferred). One question, single choice, no preview fields: question `<KEY> is done (<date>). Reopen
+   it?`, header `Reopen`, options **Reopen** (`Set it active and make it the current ticket`) and **Just show it**
+   (`Leave it done; it doesn't become the current ticket`).
+   - **Reopen**: set `status: active` in `ticket.md` and in its line in that workspace's `index.md`, and append a
+     `note` entry to `log.md`: `## <YYYY-MM-DD HH:MM> — note`, then `reopened`. Reply `→ <KEY> reopened`; it is now
+     the current ticket.
+   - **Just show it**, or the dialog closed: change nothing. It is not the current ticket; the session's current
+     ticket stays as it was.
+   - **Other**, a question: answer it, then show the dialog again. Anything else: read it as plain words.
 
 Don't add commentary, suggest what to do next, or summarise the items beyond listing them.

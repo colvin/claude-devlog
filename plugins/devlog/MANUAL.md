@@ -96,7 +96,7 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 
 | Command | Does | Changes files |
 |---|---|---|
-| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket. | Creates the ticket on first use; sets `active`; fills in an empty `branch:` |
+| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket. On a done ticket, shows it and asks whether to reopen it; if not, it doesn't become current. | Creates the ticket on first use; sets `active`; fills in an empty `branch:`; reopening logs a `note` entry |
 | `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
 | `/devlog:design [KEY] [path \| sync [scope] \| accept \| plan \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, compare the spec with the code (`sync`, optionally limited to a section or topic) and record the divergences you keep, mark the spec accepted (`accept`), turn it into implementation tasks in Todo (`plan`), or (no argument) show its outline, status, latest decisions, open questions, open findings and planned item counts. After every design change, proposes matching changes to the planned tasks. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); planned Todo items are written only when you accept them in the dialog; logs `spec` / `decision` / `plan` entries; syncs after seeding, merging or planning |
@@ -106,7 +106,8 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 | `/devlog:implement [KEY] <request \| Tn …>` | Alias for `/devlog:delegate implement` | As `/devlog:delegate` |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
-| `/devlog:status [KEY \| all]` | Read-only view of one ticket (Where I am, open items, review rollups, open inbox count), or one line per ticket with open counts plus each workspace's open inbox items, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo). `devlog.sh status` renders the view before the skill runs, and a small model relays it, so it costs no tool calls; it shows the repo's ticket, or the one `/devlog:ticket` made current this session | No |
+| `/devlog:done [KEY] [note]` | Finish a whole ticket, on your word only. Lists its open items and asks once (close anyway, move open follow-ups to the inbox, or cancel); then marks it `done <date>`, adds a closing line and your note to **Where I am**, logs a `done` entry and syncs. It stops being the session's current ticket. See [Finishing a ticket](#finishing-a-ticket). | Yes |
+| `/devlog:status [KEY \| all]` | Read-only view of one ticket (Where I am, open items, review rollups, open inbox count), or one line per ticket with open counts (done tickets collapsed into one `Done: KEY, KEY` line per workspace) plus each workspace's open inbox items, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo). `devlog.sh status` renders the view before the skill runs, and a small model relays it, so it costs no tool calls; it shows the repo's ticket, or the one `/devlog:ticket` made current this session | No |
 | `/devlog:capture [KEY] <type> <text>` | Explicit capture; types `todo`/`t`, `q`, `fu`, `idea`/`i`; optional ticket key first. For sessions without the persona. | Yes |
 | `/devlog:sync` | Commit, then pull and push if possible | Commits |
 | `/devlog:configure [KEY PATH]` | Show or change locations; can move existing data | Config file; optionally moves directories |
@@ -147,7 +148,8 @@ instead.
 **Closing items**: the assistant also checks off an item (ticket or inbox) itself when it's clearly done: your words
 or the session's events settle it (the work was built and committed, the question was answered). A subagent's report
 counts once the assistant has checked the actual files or commits. It says why: `→ T6 ✓ (documented in MANUAL
-"Registering the plugin")`. When it's unsure, it asks you to confirm. A whole ticket is done only when you say so.
+"Registering the plugin")`. When it's unsure, it asks you to confirm. A whole ticket is done only when you say so, with `/devlog:done` (see
+[Finishing a ticket](#finishing-a-ticket)).
 
 **Corrections**: "drop Q3" deletes it. "Q3 is a follow-up" moves it (new F ID). "Q3: always hourly" closes it with
 the answer and logs it.
@@ -180,10 +182,10 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
 
 - **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
   resolution; dropped items are deleted.
-- **log.md** gets an entry for each park, checkpoint, import, decision, answered question, delegated task (including an
-  implemented review batch), review run or imported, spec seeded from a document, and implementation plan applied
-  (kinds: `note`, `decision`, `answer`, `delegated`, `park`, `checkpoint`, `import`, `spec`, `plan`, `review`). It
-  records nothing about the code repo's git state.
+- **log.md** gets an entry for each park, checkpoint, ticket finished, import, decision, answered question, delegated
+  task (including an implemented review batch), review run or imported, spec seeded from a document, and
+  implementation plan applied (kinds: `note`, `decision`, `answer`, `delegated`, `park`, `checkpoint`, `done`,
+  `import`, `spec`, `plan`, `review`). It records nothing about the code repo's git state.
 - **The `branch:` header** in `ticket.md` names the ticket's code branch. It's recorded only when the branch is the
   ticket's (it starts with the key, or carries no key and the repo's `devlog.ticket` is the key), so a ticket started
   or imported from `main` or another ticket's branch gets an empty one. `/devlog:ticket` fills an empty one in when run
@@ -209,6 +211,24 @@ ticket) brings it in:
   capture.
 - An architecture or design document (a spec, a design doc, an ADR) isn't a status document: bring it in with
   `/devlog:design <path>` instead (see [The design spec](#the-design-spec)).
+
+### Finishing a ticket
+
+A ticket is finished only on your word: `/devlog:done` (the current ticket), `/devlog:done EN-5722 shipped in 4.2`,
+or plain words asking to close it. The assistant never closes one on its own judgement.
+
+- **Open items first.** If Todo, Questions or Follow-ups still have open items, it lists them and asks once: **Close
+  anyway** (they stay in `ticket.md` as they are), **Move follow-ups to inbox** (each open follow-up becomes an inbox
+  item with the next `N` ID, `(from EN-5722 F2)`, and is closed in the ticket as `→ moved to inbox N7`), or
+  **Cancel**. Ideas don't count. With nothing open, there's no question.
+- **Closing** sets `status: done <date>` in `ticket.md` and its `index.md` line, adds `Done <date>: <your note>` at
+  the end of **Where I am**, appends a `done` entry to `log.md`, and syncs. The ticket stops being the session's
+  current ticket; captures go to the inbox until another one is current.
+- **Afterwards**, `/devlog:status all` lists done tickets on one `Done: KEY, KEY` line per workspace;
+  `/devlog:status <KEY>` still shows the ticket in full, with its done status. At session start on its branch, the
+  resume context says in one line that the ticket is done.
+- **Reopening.** `/devlog:ticket <KEY>` on a done ticket shows it and asks whether to reopen it. Reopen sets it back
+  to `active`, logs a `note` entry (`reopened`) and makes it current; otherwise it's only shown.
 
 ## The design spec
 
@@ -435,7 +455,7 @@ named `REPORT*`, `SUMMARY*`, `FINDINGS*` or `ANALYSIS*.md`; the main session wri
 ## Working across machines
 
 Each data repo (workspace) is plain git and syncs on its own. Syncing is manual: it happens only when a command syncs,
-namely `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:import`, `/devlog:design` (after seeding or
+namely `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:done`, `/devlog:import`, `/devlog:design` (after seeding or
 merging), `/devlog:review` (after run and import) and `/devlog:sync`. Hooks never sync, and ending a session doesn't
 either. Every sync commits locally first. Pull and push happen only when **both** hold:
 
