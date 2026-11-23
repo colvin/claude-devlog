@@ -21,8 +21,8 @@ Then run `devlog.sh repo-state` once for the working directory, with `--key <KEY
 branch isn't the ticket's. Show its lines verbatim at the top. Run no other git command.
 
 - **No argument**: the session's current ticket, or `devlog.sh ticket`. Show its status, **Where I am**, open items by
-  section (omit empty sections), review rollups, and the open item count of the inbox shown in the context, if
-  non-zero.
+  section (omit empty sections), review rollup lines (under `## Reviews`) verbatim, and the open item count of the inbox
+  shown in the context, if non-zero.
 - **A key**: the same for that ticket. It does not become the current ticket (that's `/devlog:ticket`).
 - **`all`**: for each workspace, a heading with its name, then one line per ticket in its `index.md`: key, status,
   title, and open counts (`T3 Q1 F2 I1`), counted from each `ticket.md`; then that workspace's open inbox items.

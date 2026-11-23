@@ -12,7 +12,7 @@ inbox.md                  ideas and follow-ups not tied to a ticket
 tickets/<KEY>/
   ticket.md               current state: resume point and item lists
   log.md                  append-only dated journal
-  reviews/<date>-<name>.md  one checklist per review (later phase)
+  reviews/                one checklist per review: R1-<date>-<slug>.md, R2-..., findings R1.1, ...
   spec/                   design spec, owned by the architect agent
     spec.md               the design as currently intended
     decisions.md          the user's decisions and divergences, D1, D2, ...
@@ -35,6 +35,8 @@ Items recorded from conversation rather than an explicit request end with `_(inf
 place, checked, with a short resolution: `- [x] Q2 ... → always hourly`. Dropped items are deleted.
 
 Inbox items use the prefix `N` (`N1`, `N2`, ...).
+
+The `## Reviews` section of `ticket.md` holds one rollup line per review, not items (see [Reviews](#reviews)).
 
 The `branch:` line in a `ticket.md` header is the ticket's code branch, or empty when it isn't known. Nothing here
 records a code repo's git state (commits, uncommitted changes); the plugin leaves code repos' git to the user.
@@ -120,10 +122,64 @@ or Dn>` or `dismissed: <reason>`, and is the only line that changes.
 In `log.md`, a `spec` entry records seeding or merging a document (with its `source:`) and a `decision` entry names
 the `D` IDs written (for a divergence, also the `V` IDs its vet found).
 
+## Reviews
+
+`tickets/<KEY>/reviews/` holds one checklist per code review, written through `/devlog:review` (and by hand). A
+review is run (Claude Code's code-review, plus the architect's spec check when the ticket has a spec) or imported (a
+PR's review comments, a file, pasted text). Review IDs `R1`, `R2`, … are per ticket and never reused; findings inside
+review R1 are `R1.1`, `R1.2`, …. Files are named `R<n>-<YYYY-MM-DD>-<slug>.md` (slug: `diff`, `pr-42`, a branch or
+file name, `pasted`).
+
+```
+# R1 — code-review of current diff
+ticket: DL-1 · date: 2026-11-23 14:05 · source: code-review (medium) + architect (spec)
+target: current diff
+
+## Batch
+<!-- Queued findings wait here until the user says to implement them. -->
+queued: R1.2, R1.4 · files: src/cache.ts, src/quote.ts · size: small (two local changes)
+interactions: R1.2 and R1.4 both change loadProfile(); do them together
+last implemented: 2026-11-23 15:10: R1.1; lint pass; tests pass (14)
+
+## Findings
+
+### R1.1 — Retry loop never stops on 4xx
+where: src/client/retry.ts:41 · severity: important · source: code-review
+problem: Every non-2xx response is retried, including 400 and 404, so a bad request spins until the timeout.
+fix: Stop on 4xx other than 429.
+status: implemented (unverified) 2026-11-23 15:10: stop on 4xx except 429 in retry.ts · lint pass · tests pass (14)
+
+### R1.5 — Profiles cached in Redis, spec says in-process
+where: src/cache/profile.ts:12 · source: architect · spec: diverges (spec §Design > Caching; D5)
+problem: The change adds a Redis client for profiles; D5 records the in-process cache as the intended design.
+status: open
+```
+
+- **Batch**: the queued findings, the files they touch, a rough size, and how they interact. Queued findings are
+  fixed only when the user says to implement the batch, by a coding subagent that never commits.
+- **where:** is `path:line` in the code repo (or `PR`, or `unknown`), then any of `severity:` (the source's word),
+  `source:` (`code-review`, `architect`, `import`), `by:` (the reviewer), `spec:` (`diverges` or `unrecorded
+  decision`, with references). **problem:** is the source's own words; **fix:** appears when the source suggests one.
+- **status:** is the only line that changes: `open`, `queued[: <the user's instructions>]`, `implemented
+  (unverified) <time>: <note> · lint <result> · tests <result>`, `fixed[: <note>]` (only on the user's word), `won't
+  fix: <reason>`, `deferred → F4`, `dismissed: <reason>`.
+
+A deferred finding becomes a follow-up in `ticket.md` that names it: `- [ ] F4 R1.3: <title> (<where>)`.
+
+Each review has one rollup line under `## Reviews` in `ticket.md`, kept current; zero counts other than `open` are
+left out:
+
+```
+- R1 code-review of current diff (2026-11-23): 9 findings · 3 open · 2 queued · 1 implemented · 2 fixed · 1 won't fix → reviews/R1-2026-11-23-diff.md
+```
+
+The kind is `code-review`, `code-review + spec` or `import`. In `log.md`, a `review` entry records a review run or
+imported, and a `delegated` entry records a batch implemented.
+
 ## Sync
 
-Commits happen when `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:import` or `/devlog:sync` run,
-when `/devlog:design` seeds or merges a document, and at session start and end where the plugin's hooks are enabled.
-Push and pull happen only when this repo has an `origin` remote and `1.1.1.1` answers a ping; otherwise the skip is
-reported in the sync line. The sync line says what happened (e.g. `sync: committed, pushed`, `sync: up to date with
-origin`).
+Commits happen when `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:import` or `/devlog:sync` run, when
+`/devlog:design` seeds or merges a document, when `/devlog:review` runs or imports a review, and at session start and
+end where the plugin's hooks are enabled. Push and pull happen only when this repo has an `origin` remote and `1.1.1.1`
+answers a ping; otherwise the skip is reported in the sync line. The sync line says what happened (e.g. `sync:
+committed, pushed`, `sync: up to date with origin`).

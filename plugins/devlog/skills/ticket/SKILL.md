@@ -35,7 +35,7 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
      verbatim (any warning included)
    - **Where I am**, verbatim
    - open items grouped by section (IDs and text only; omit empty sections)
-   - review rollup lines, if any
+   - review rollup lines (under `## Reviews`) verbatim, if any
    This ticket is now the current ticket for the session; captures go to it.
 
 Don't add commentary, suggest what to do next, or summarise the items beyond listing them.

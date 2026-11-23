@@ -2,7 +2,8 @@
 
 devlog keeps track of where you are on each ticket so you can put one down and pick it up later, on this machine or
 another, with nothing lost. It records a resume point, todos, open questions, follow-ups and rough ideas, plus a dated
-journal. It assists; it doesn't steer. It never suggests what to do next or nags about open items.
+journal. It assists; it doesn't steer. It never suggests what to do next or nags about open items (the one exception:
+when you step through review findings, each comes with a recommended resolution).
 
 Ask about any of this in a session with `/devlog:help <question>`.
 
@@ -15,12 +16,13 @@ Ask about any of this in a session with `/devlog:help <question>`.
 5. [Capturing items](#capturing-items)
 6. [The ticket files](#the-ticket-files)
 7. [The design spec](#the-design-spec)
-8. [Working across machines](#working-across-machines)
-9. [Workspaces](#workspaces)
-10. [Configuration](#configuration)
-11. [How it works](#how-it-works)
-12. [Troubleshooting](#troubleshooting)
-13. [Not built yet](#not-built-yet)
+8. [Reviews](#reviews)
+9. [Working across machines](#working-across-machines)
+10. [Workspaces](#workspaces)
+11. [Configuration](#configuration)
+12. [How it works](#how-it-works)
+13. [Troubleshooting](#troubleshooting)
+14. [Not built yet](#not-built-yet)
 
 ## Where things live
 
@@ -63,6 +65,11 @@ brief built from the ticket. You get its summary, and a log entry records it. No
 architect, which lays out options; you decide, and it records the decision in the spec. `/devlog:ask` answers from
 the spec.
 
+**Reviewing.** `/devlog:review run` reviews the change with Claude Code's code-review (plus a spec check when the
+ticket has a spec) and turns the findings into a checklist. Step through them one at a time, each with a recommended
+resolution you accept, dismiss or override (queue, won't fix, defer); queued ones are fixed together when you say
+`implement`.
+
 **Switching machines or trying something risky.** `/devlog:checkpoint` saves the resume point, logs it and syncs,
 but leaves the ticket active.
 
@@ -87,6 +94,7 @@ repo's git to you (see [Code repos are yours](#code-repos-are-yours)).
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
 | `/devlog:design [KEY] [path \| sync [scope] \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, compare the spec with the code (`sync`, optionally limited to a section or topic) and record the divergences you keep, or (no argument) show its outline, latest decisions, open questions and open findings. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); logs `spec` / `decision` entries; syncs after seeding or merging |
 | `/devlog:ask [KEY] <question>` | Ask the architect about the ticket's design; it answers from the spec, the decisions and the code | Appends to `spec/qa.md` |
+| `/devlog:review [KEY] [run [target] [level] \| import <source> \| next \| status [Rn] \| implement \| Rn.m <decision>]` | Track a code review as a checklist: run code-review (and the architect's spec check) or import a PR's comments, a file or pasted text; step through the findings and decide each; implement the queued batch through a coding subagent. No argument: step through the open findings, each with a recommended resolution and an Accept / Dismiss dialog. See [Reviews](#reviews). | Writes `reviews/R<n>-….md` and the rollup line in `ticket.md`; defer adds an `F` item; logs `review` / `delegated` entries; syncs after run and import. The batch agent edits code, never git |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
 | `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo) | No |
@@ -147,6 +155,7 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
   tickets/<KEY>/
     ticket.md            Where I am, Todo, Questions, Follow-ups, Ideas, Reviews
     log.md               append-only journal
+    reviews/             one checklist per review, R1-<date>-<slug>.md, ... (see Reviews)
     spec/                design spec, owned by the architect (see The design spec)
       spec.md            the design as currently intended
       decisions.md       your decisions and divergences, D1, D2, ...
@@ -156,8 +165,9 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
 
 - **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
   resolution; dropped items are deleted.
-- **log.md** gets an entry for each park, checkpoint, import, decision, answered question, delegated task and spec
-  seeded from a document. It records nothing about the code repo's git state.
+- **log.md** gets an entry for each park, checkpoint, import, decision, answered question, delegated task (including an
+  implemented review batch), review run or imported, and spec seeded from a document. It records nothing about the code
+  repo's git state.
 - **The `branch:` header** in `ticket.md` names the ticket's code branch. It's recorded only when the branch is the
   ticket's (it starts with the key, or carries no key and the repo's `devlog.ticket` is the key), so a ticket started
   or imported from `main` or another ticket's branch gets an empty one. `/devlog:ticket` fills an empty one in when run
@@ -255,6 +265,69 @@ git: it has no shell, and it writes only inside `spec/` (plus the scratch direct
 `/devlog:ask` calls, so it keeps the conversation's context. In a new session it starts fresh and rebuilds from
 `spec/`, `ticket.md` and `log.md`, so nothing depends on it remembering. The main session never edits `spec/`;
 edit it by hand whenever you like.
+
+## Reviews
+
+`/devlog:review` keeps each code review of a ticket as its own checklist in `tickets/<KEY>/reviews/`, so you can work
+through the findings at your own pace, across sessions, and decide each one. Reviews are numbered `R1`, `R2`, … per
+ticket; the findings in R1 are `R1.1`, `R1.2`, …. Each review has a rollup line under **Reviews** in `ticket.md`,
+kept current, which `/devlog:ticket` and `/devlog:status` show:
+
+```
+- R1 code-review of current diff (2026-11-23): 9 findings · 3 open · 2 queued · 1 implemented · 2 fixed · 1 won't fix → reviews/R1-2026-11-23-diff.md
+```
+
+**Running a review.** `/devlog:review run [target] [level]` runs Claude Code's built-in code-review on the target (the
+current diff by default, or a PR number, branch or path) at the level you give (`low` … `max`; as with
+`/code-review`, no level reuses your last one). If the ticket has a spec, the architect checks the same change
+against it at the same time and reports where the code diverges from the spec or settles something the spec doesn't,
+with no recorded decision. Both sets of findings go into one checklist; spec findings are marked `source: architect`.
+`--fix` and `--comment` aren't passed on: fixing goes through the batch, and nothing is posted. The architect records
+nothing from a review; keeping a divergence it points out is a decision you make (below).
+
+**Importing a review.** `/devlog:review import 42` (or a PR URL) reads the PR's review comments with read-only `gh`:
+one finding per inline thread or review comment that raises something, with the reviewer and the location. A file
+path (saved `/code-review` output, a reviewer's notes) or pasted text works the same way. The source is never
+changed, and nothing is ever posted to GitHub.
+
+Both log a `review` entry and sync the workspace. Each finding records where (`path:line`), the problem in the
+source's words, the severity if the source gave one, the source, and a status.
+
+**Stepping through.** `/devlog:review` (or `next`) presents one open finding at a time: a header line (ID, severity,
+source, `path:line`, position), a short plain-words synopsis, enough context to follow it without remembering
+anything (what the code does there, why it matters, a few lines of code when they help), and a recommended
+resolution with a brief reason, worked out from the code. This recommendation is the one place devlog offers an
+opinion. Last comes the batch synopsis: how many findings are queued, which files they touch, a rough size, and any
+interactions between them (same function, order dependence, one fix covering another). A dialog then asks how to
+resolve it: **Accept** applies the recommendation, **Dismiss** dismisses it (a note becomes the reason), and the
+free-text choice takes anything else in plain words, including a question (answered, then the dialog again).
+Cancelling the dialog stops stepping. The same plain words work in the conversation, or by ID at any time without
+a dialog:
+
+| You say | Status |
+|---|---|
+| "queue it", "queue R1.4: use the existing helper" | `queued`, with your instructions; added to the batch |
+| "won't fix, intentional" | `won't fix: intentional` |
+| "defer", "R1.3 defer" | a follow-up `F` item naming R1.3 is added to the ticket; status `deferred → F4` |
+| "dismiss, not reachable" | `dismissed: not reachable` |
+| "R1.2 fixed" | `fixed` (only ever on your word) |
+| "reopen R1.3", "unqueue R1.4" | back to `open` |
+
+Without an ID, a decision applies to the finding just shown, and the next one follows. Findings aren't ticket items
+unless you defer them. On a spec finding, keeping the code as it is ("R1.5: keep Redis, because …", or accepting a
+recommendation to keep it) is a divergence: it goes to the architect through `/devlog:design` like any decision.
+
+**Implementing the batch.** Nothing queued is fixed until you say `implement` (or "implement the batch"). Then a
+coding subagent gets the queued findings with their locations and your instructions, makes the fixes, and runs the
+project's linter and relevant unit tests, which it finds from the repo (package.json scripts, Makefile, CLAUDE.md,
+CI config). It reports per finding what it changed, plus the lint and test results, failures included. It never
+commits, pushes or switches branches. Fixed findings become `implemented (unverified)` with its note and the
+results; a failed fix stays queued, a skipped one goes back to open, each with the reason. Say "R1.2 fixed" when
+you've checked. A `delegated` entry in `log.md` records the batch. The main session never fixes findings itself.
+
+`/devlog:review status [Rn]` shows the counts. The review file format is in `templates/workspace/README.md`
+("Reviews"). Files are named `R<n>-<date>-<slug>.md` partly because Claude Code blocks subagents from writing files
+named `REPORT*`, `SUMMARY*`, `FINDINGS*` or `ANALYSIS*.md`; the main session writes them anyway.
 
 ## Working across machines
 
@@ -452,7 +525,7 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Piece | File | Role |
 |---|---|---|
 | Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. |
-| Agents | `agents/architect.md` | The architect subagent (`devlog:architect`) that owns each ticket's design spec; spawned by `/devlog:design` and `/devlog:ask`. |
+| Agents | `agents/architect.md` | The architect subagent (`devlog:architect`) that owns each ticket's design spec; spawned by `/devlog:design`, `/devlog:ask` and `/devlog:review`. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
 | Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`). Bash 3.2+, BSD or GNU tools, no `jq`. |
 | Hooks | `hooks/hooks.json` | SessionStart: sync (skipped after `/clear` and compaction) and print the resume context into the session. SessionEnd: commit, pull and push the workspaces. |
@@ -476,9 +549,10 @@ and the session-end sync.
 You manage git in your code repos by hand, so devlog doesn't run git there, record or report its state, or offer to
 commit, push or switch branches, unless you ask. Park, checkpoint and import write nothing about commits, branches or
 uncommitted changes, and the architect reads code files but has no shell. The exceptions are `/devlog:ticket` and
-`/devlog:status`, which show one read-only synopsis line (`devlog.sh repo-state`: branch, HEAD and subject,
-uncommitted file count, ahead/behind the upstream as of your last fetch) and a `warning:` line when the branch isn't
-the ticket's; producing it never fetches or writes anything.
+`/devlog:status`, which show one read-only synopsis line (`devlog.sh repo-state`: branch, HEAD and subject, uncommitted
+file count, ahead/behind the upstream as of your last fetch) and a `warning:` line when the branch isn't the ticket's;
+producing it never fetches or writes anything. `/devlog:review` also reads the change it reviews (read-only `git diff`,
+`gh`), and its batch coding agent edits files but never commits, pushes or switches branches.
 devlog does read the branch name and the `devlog.ticket` / `devlog.workspace` git config to find the ticket and inbox,
 and its own data repos still sync automatically.
 
@@ -500,7 +574,5 @@ and its own data repos still sync automatically.
 
 ## Not built yet
 
-- Review tracking: import a review (branch review, PR comments, `/code-review` output) as its own checklist, linked
-  from the ticket.
 - Delegation agents: dedicated implementer and analyst subagents and a `/devlog:delegate` command. Until then, ask in
   plain words and a general-purpose subagent is used.
