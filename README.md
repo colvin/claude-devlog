@@ -28,7 +28,7 @@ plugins/devlog/
   agents/architect.md               subagent owning each ticket's design spec (devlog:architect); spec check in reviews
   skills/                           ticket (alias start), import, design, ask, review, park, checkpoint, status,
                                     capture, sync, configure, help
-  hooks/hooks.json                  SessionStart (resume) / SessionEnd (workspace sync)
+  hooks/hooks.json                  SessionStart: resume context from local files (no sync)
   scripts/devlog.sh                 config, workspace sync, resume, code repo synopsis (bash 3.2+, BSD/GNU, no jq)
   templates/                        ticket.md skeleton; workspace/ seed for new data repos
 ```

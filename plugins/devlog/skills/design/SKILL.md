@@ -64,7 +64,7 @@ one and vets it.
    Editorial changes with no `D` entry get a one-line `spec` entry instead.
 4. After a merge only, run `devlog.sh sync "<KEY>: spec"`. Nothing else in this skill runs it (sync mode compares
    the spec with the code; it is not a workspace sync): decisions, sync answers and finding updates are committed by
-   the next ticket, park, checkpoint or session-end sync.
+   the next workspace sync (ticket, park, checkpoint, import, review or `/devlog:sync`).
 5. Show the architect's reply verbatim (what it wrote and the IDs), then the sync lines verbatim if any.
 
 Mark nothing decided that the user hasn't decided. Don't turn the architect's proposals, options, open points or

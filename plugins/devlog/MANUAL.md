@@ -50,16 +50,17 @@ per machine; the config file is not synced.
 ## A typical day
 
 **Starting.** Open a session in the repo. If hooks are enabled there, the resume point for the branch's ticket is
-loaded automatically; either way, `/devlog:ticket` shows it with the open items. In a repo whose branches don't carry
-ticket keys, set a default once (see [Tickets without ticket branches](#tickets-without-ticket-branches)), or pass the
-key: `/devlog:ticket EN-5731`.
+loaded automatically from the local files (the hook doesn't sync); either way, `/devlog:ticket` syncs and shows it
+with the open items. In a repo whose branches don't carry ticket keys, set a default once (see [Tickets without ticket
+branches](#tickets-without-ticket-branches)), or pass the key: `/devlog:ticket EN-5731`.
 
 **Working.** Talk normally. When you say "I still need to add the migration", the assistant records it and ends its
 reply with `→ T4 (inferred)`. Prefixes make it explicit: `q: are intervals ever 15-min?` → `→ Q2`. Close items in
 plain words: "the column type is done" → `→ T1 ✓`; "Q2: always hourly" closes it with the answer.
 
 **Asking for work.** "Implement the service wiring" or "analyse how quotes load profiles" goes to a subagent with a
-brief built from the ticket. You get its summary, and a log entry records it. Nothing is marked done until you say so.
+brief built from the ticket. You get its summary, and a log entry records it. Before marking an item done on the
+strength of it, the assistant verifies the result in the files or commits (see [Capturing items](#capturing-items)).
 
 **Design.** `/devlog:design how should we cache profiles?` (or the same in plain words) goes to the ticket's
 architect, which lays out options; you decide, and it records the decision in the spec. `/devlog:ask` answers from
@@ -79,11 +80,12 @@ but leaves the ticket active.
 `DL-1 todo: handle spaces in plugin paths` → `→ DL-1 T9`. `/devlog:status DL-1` shows it from anywhere.
 
 **Stopping.** `/devlog:park "was about to decide entity vs service validation"`. The assistant rewrites the resume
-point from the conversation, marks the ticket parked, logs it, and syncs.
+point from the conversation, marks the ticket parked, logs it, and syncs. Ending the session doesn't sync; anything
+not synced yet stays on disk and goes up with the next sync.
 
-**Next day, other machine.** Start a session; the devlog repo pulls (when it has a remote and the network is up);
-`/devlog:ticket` shows the resume point you wrote. Code changes travel only if you pushed them; devlog leaves the code
-repo's git to you (see [Code repos are yours](#code-repos-are-yours)).
+**Next day, other machine.** Start a session and run `/devlog:ticket`: it pulls the devlog repo (when it has a remote
+and the network is up) and shows the resume point you wrote. Code changes travel only if you pushed them; devlog
+leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yours)).
 
 ## Commands
 
@@ -131,8 +133,14 @@ on one line at the end of the reply, so you always see what was recorded.
 | "I wonder if…", "might be worth…" (musing, not asking Claude) | Idea |
 | "I already did X", "X is fixed" (matches an open item) | Checks it off; nothing new added |
 
-Never inferred: questions you ask Claude (it answers them), hypotheticals, anything in code or tool output, subagent
-reports, Claude's own suggestions. When unsure, it records nothing and doesn't ask; say it explicitly instead.
+Never inferred as new items: questions you ask Claude (it answers them), hypotheticals, anything in code or tool
+output, subagent reports, Claude's own suggestions. When unsure, it records nothing and doesn't ask; say it explicitly
+instead.
+
+**Closing items**: the assistant also checks off an item (ticket or inbox) itself when it's clearly done: your words
+or the session's events settle it (the work was built and committed, the question was answered). A subagent's report
+counts once the assistant has checked the actual files or commits. It says why: `→ T6 ✓ (documented in MANUAL
+"Registering the plugin")`. When it's unsure, it asks you to confirm. A whole ticket is done only when you say so.
 
 **Corrections**: "drop Q3" deletes it. "Q3 is a follow-up" moves it (new F ID). "Q3: always hourly" closes it with
 the answer and logs it.
@@ -331,8 +339,10 @@ named `REPORT*`, `SUMMARY*`, `FINDINGS*` or `ANALYSIS*.md`; the main session wri
 
 ## Working across machines
 
-Each data repo (workspace) is plain git and syncs on its own. Every sync commits locally first. Pull and push happen
-only when **both** hold:
+Each data repo (workspace) is plain git and syncs on its own. Syncing is manual: it happens only when a command syncs,
+namely `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:import`, `/devlog:design` (after seeding or
+merging), `/devlog:review` (after run and import) and `/devlog:sync`. Hooks never sync, and ending a session doesn't
+either. Every sync commits locally first. Pull and push happen only when **both** hold:
 
 1. that repo has an `origin` remote, and
 2. `1.1.1.1` answers a ping within 2 seconds.
@@ -346,8 +356,9 @@ Each workspace gets one sync line (prefixed with the workspace name when there a
 | `sync skipped: no origin remote` / `sync skipped: offline …` | Pull and push skipped; prefixed `committed; ` when a local commit was made. The commits wait for the next sync. |
 | `sync: [committed; ]fetch failed` / `push failed` / `rebase … conflicted …` | A failure; local commits are kept. |
 
-At session end, skips and failures other than a missing `origin` (which is normal for a local-only setup) are also
-noted in the ticket's `log.md`.
+**Before switching machines**, run `/devlog:checkpoint`, `/devlog:park` or `/devlog:sync`. Otherwise the other
+machine won't see the latest changes until you sync on this one. Nothing is lost: uncommitted edits stay on disk, and
+the next sync here commits them as `devlog: leftover changes`.
 
 Pull is fetch + rebase. If the rebase conflicts, it's aborted, the local commit is kept, and the sync line says so;
 resolve by hand in the data repo (`git pull --rebase`, fix, `git rebase --continue`). `log.md` and `inbox.md` use
@@ -528,7 +539,7 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Agents | `agents/architect.md` | The architect subagent (`devlog:architect`) that owns each ticket's design spec; spawned by `/devlog:design`, `/devlog:ask` and `/devlog:review`. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
 | Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`). Bash 3.2+, BSD or GNU tools, no `jq`. |
-| Hooks | `hooks/hooks.json` | SessionStart: sync (skipped after `/clear` and compaction) and print the resume context into the session. SessionEnd: commit, pull and push the workspaces. |
+| Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. |
 | Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |
 
 **Current ticket**: the key at the start of the branch name (`EN-5722-…` → `EN-5722`), else the repo's
@@ -539,10 +550,10 @@ picked another for the session.
 needs judgment (writing the resume point, recognising captures, choosing the item type). Ticket edits are ordinary
 file edits by Claude, which is why the permission rules above matter.
 
-**Hooks are optional.** `/devlog:ticket` does the start-of-session sync and resume; `/devlog:park` (or
-`/devlog:checkpoint`, mid-ticket) does the commit and push. Where hooks are disabled (`"disableAllHooks": true`, as in
-some repos' `.claude/settings.local.json`), use those commands and nothing is lost except the automatic resume summary
-and the session-end sync.
+**Hooks are optional.** The only hook prints the resume summary at session start; it doesn't sync. `/devlog:ticket`
+does the start-of-session sync and resume; `/devlog:park` (or `/devlog:checkpoint`, mid-ticket) does the commit and
+push. Where hooks are disabled (`"disableAllHooks": true`, as in some repos' `.claude/settings.local.json`), use those
+commands and nothing is lost except the automatic resume summary.
 
 ### Code repos are yours
 
@@ -554,7 +565,7 @@ file count, ahead/behind the upstream as of your last fetch) and a `warning:` li
 producing it never fetches or writes anything. `/devlog:review` also reads the change it reviews (read-only `git diff`,
 `gh`), and its batch coding agent edits files but never commits, pushes or switches branches.
 devlog does read the branch name and the `devlog.ticket` / `devlog.workspace` git config to find the ticket and inbox,
-and its own data repos still sync automatically.
+and its own data repos still sync when its commands do.
 
 ## Troubleshooting
 
@@ -566,6 +577,7 @@ and its own data repos still sync automatically.
 | Permission prompt on every capture | Add the `permissions` lines for your data and scratch paths. |
 | `[committed; ]sync skipped: no origin remote` | Expected until you add a remote. |
 | `[committed; ]sync skipped: offline` | 1.1.1.1 didn't answer (offline, or ICMP blocked). Commits are kept; next sync pushes. |
+| The other machine doesn't have the latest ticket state | Nothing has synced since the change; syncing is manual. Run `/devlog:sync` (or park or checkpoint) on the machine that made it, then `/devlog:ticket` or `/devlog:sync` on this one. |
 | `rebase … conflicted` | Two machines edited the same lines. Resolve in the data repo by hand, then `/devlog:sync`. |
 | `No devlog repo found` / `sync skipped: no git repo at …` | A workspace (or `DEVLOG_DIR`) points somewhere without a git repo. Check `devlog.sh config`; clone it there, or `devlog.sh workspace add` a new path to create one. |
 | `warning: on branch X, ticket KEY is on Y` | You're not on the branch recorded in the ticket's `branch:` header. Check out the ticket's branch yourself, or fix or empty that line in `ticket.md` if it's wrong. |

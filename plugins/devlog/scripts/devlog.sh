@@ -31,8 +31,7 @@
 #   sync [MESSAGE]           commit, then pull (rebase) and push each workspace that has an origin, when online
 #   resume [--nosync] [--key KEY] [path]
 #                            sync (unless --nosync), then print resume context for KEY (default: repo ticket)
-#   hook-start               SessionStart hook: resume, skipping sync after /clear or compaction
-#   hook-end                 SessionEnd hook: commit, pull, push every workspace
+#   hook-start               SessionStart hook: resume from local files (no sync, no network)
 #
 # Settings, highest precedence first: environment variable, config file, default.
 #   DEVLOG_DIR      data repo when no workspaces are configured   default: ~/devlog
@@ -172,7 +171,7 @@ valid_ws_name() {
 # ---------------------------------------------------------------------------------------------------------------
 # Git and sync
 
-# Never let a hook hang on credential or host-key prompts.
+# Never let a sync hang on credential or host-key prompts.
 export GIT_TERMINAL_PROMPT=0
 : "${GIT_SSH_COMMAND:=ssh -o BatchMode=yes -o ConnectTimeout=5}"
 export GIT_SSH_COMMAND
@@ -263,7 +262,6 @@ has_unpushed() {
 #   sync: up to date with origin | sync: committed, pulled, pushed (any non-empty subset, in that order)
 #   [committed; ]sync skipped: <why>
 #   sync: [<what happened>; ]<error>
-# cmd_hook_end relies on success lines matching sync_ok.
 sync_one() {
   local blocker err done="" before
   if ! is_repo; then echo "sync skipped: no git repo at $DEVLOG"; return 1; fi
@@ -279,11 +277,6 @@ sync_one() {
     done="${done:+$done, }pushed"
   fi
   echo "sync: ${done:-up to date with origin}"
-}
-
-# Is this sync line a success (nothing to report)?
-sync_ok() {
-  printf '%s\n' "$1" | grep -Eqx 'sync: (up to date with origin|(committed|pulled|pushed)(, (committed|pulled|pushed))*)'
 }
 
 # Sync every workspace. Single mode prints one bare line; multi mode prefixes each line with the workspace name.
@@ -575,14 +568,10 @@ cmd_scratch() {
 
 cmd_hook_start() {
   read_hook_input
-  local source cwd
-  source=$(hook_field source)
+  local cwd
   cwd=$(hook_field cwd)
   cwd="${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}"
-  case "$source" in
-    clear | compact) cmd_resume --nosync "$cwd" ;; # mid-session: no network
-    *) cmd_resume "$cwd" ;;
-  esac
+  cmd_resume --nosync "$cwd" # never sync or touch the network from a hook
 }
 
 cmd_resume() {
@@ -646,26 +635,6 @@ cmd_resume() {
   done
 }
 
-cmd_hook_end() {
-  read_hook_input
-  local cwd key status log
-  cwd=$(hook_field cwd)
-  cwd="${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}"
-  key=$(ticket_from_path "$cwd")
-  status=$(cmd_sync "devlog: session end ($(host))")
-  [ -n "$key" ] || return 0
-  # Record the ticket's own workspace sync problems in its log. "No origin" is normal for local-only, not news.
-  use_ws "$(ws_for_key "$key")"
-  log="$DEVLOG/tickets/$key/log.md"
-  [ -f "$log" ] || return 0
-  if [ "$(ws_mode)" = multi ]; then status=$(printf '%s\n' "$status" | sed -n "s/^$WS: //p"); fi
-  case "$status" in
-    *"no origin"* | "") ;;
-    *) sync_ok "$status" || { echo "$status" >>"$log"; commit_all "devlog: session end ($(host))"; } ;;
-  esac
-  return 0
-}
-
 # Read the hook's JSON stdin (if any) and pull out a top-level string field without jq.
 HOOK_INPUT=""
 read_hook_input() {
@@ -692,6 +661,5 @@ case "$cmd" in
   repo-state) cmd_repo_state "$@" ;;
   resume) cmd_resume "$@" ;;
   hook-start) cmd_hook_start ;;
-  hook-end) cmd_hook_end ;;
   *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2 ;;
 esac

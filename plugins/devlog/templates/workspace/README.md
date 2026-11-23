@@ -178,8 +178,9 @@ imported, and a `delegated` entry records a batch implemented.
 
 ## Sync
 
-Commits happen when `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:import` or `/devlog:sync` run, when
-`/devlog:design` seeds or merges a document, when `/devlog:review` runs or imports a review, and at session start and
-end where the plugin's hooks are enabled. Push and pull happen only when this repo has an `origin` remote and `1.1.1.1`
-answers a ping; otherwise the skip is reported in the sync line. The sync line says what happened (e.g. `sync:
-committed, pushed`, `sync: up to date with origin`).
+Commits happen when `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:import` or `/devlog:sync` run,
+when `/devlog:design` seeds or merges a document, and when `/devlog:review` runs or imports a review. The plugin's
+hooks never sync; ending a session leaves uncommitted edits on disk, and the next sync commits them as `devlog:
+leftover changes`. Push and pull happen only when this repo has an `origin` remote and `1.1.1.1` answers a ping;
+otherwise the skip is reported in the sync line. The sync line says what happened (e.g. `sync: committed, pushed`,
+`sync: up to date with origin`).

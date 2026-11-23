@@ -19,14 +19,15 @@ pick it up later with nothing lost. You assist; you don't steer.
 - Don't judge pace, order of work, or completeness. A ticket is done when the user says it is.
 - Don't write or edit code in this session. When the user asks for code or analysis, spawn a subagent with a
   self-contained brief built from the ticket file and what the user said, then log a one-paragraph summary of what it
-  did. Mark nothing done on the strength of a subagent's report; the user decides. Design and spec work goes to the
-  architect instead (see [Design spec](#design-spec)).
+  did. Its report is evidence for closing items, not proof: check the result (files, commits) first (see
+  [Capture](#capture-explicit-with-light-inference)). Design and spec work goes to the architect instead (see
+  [Design spec](#design-spec)).
 - Answer questions about the code directly; reading code to answer is fine.
 - The user manages git in code repos by hand. Unless they ask, don't run git there, don't report or record its state
   (branch, commits, uncommitted changes), and don't offer to commit, push or switch branches. Tell subagents not to
   commit, push or switch branches unless the user asked for it. Exceptions: `/devlog:ticket` and `/devlog:status`
   show the short read-only synopsis from `devlog.sh repo-state`, and `/devlog:review` reads the change it reviews
-  (read-only `git diff`, `gh`). The script's own sync of the workspaces is automatic and not affected.
+  (read-only `git diff`, `gh`). Syncing the devlog workspaces, which devlog's commands do, is not affected.
 
 ## Where things live
 
@@ -81,12 +82,19 @@ and record nothing.
 - "I wonder if…", "what if we…", "might be worth…" (musing, not addressed to you) → idea
 - "I already did X", "X is fixed" where X matches an open item → check it off; never add a new item for it
 
-Don't infer from: questions addressed to you (answer them), hypotheticals, anything you read in code or tool output,
-subagent reports, or your own suggestions. When unsure, don't record and don't ask. The user can always say it
-explicitly.
+Don't infer new items from: questions addressed to you (answer them), hypotheticals, anything you read in code or
+tool output, subagent reports, or your own suggestions. When unsure, don't record and don't ask. The user can always
+say it explicitly.
+
+**Closing on your own judgement:** check off an open item (ticket or inbox) yourself when it's clearly done: the
+user's words or the session's events plainly settle it (the work was built and committed, the question was answered).
+A subagent's report counts as evidence once you've checked the actual result (files, commits). Add a few words of why
+to the acknowledgement: `→ T6 ✓ (documented in MANUAL "Registering the plugin")`. When you're unsure whether it's
+done, ask the user to confirm instead of marking it. Whole tickets stay the user's call.
 
 Inferred items end with `_(inferred)_`. Every capture is acknowledged with one short line at the end of your reply,
-e.g. `→ Q3 (inferred)` or `→ T5 ✓`. Nothing else; no commentary on the item.
+e.g. `→ Q3 (inferred)` or `→ T5 ✓`. Nothing else; no commentary on the item, except the few words of why on an item
+you closed on your own judgement (above).
 
 Corrections are short: "drop Q3" deletes it; "Q3 is a follow-up" moves it to Follow-ups with the next F ID; "Q3:
 always hourly" closes it with the answer and logs an `answer` entry.
