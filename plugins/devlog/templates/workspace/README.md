@@ -14,9 +14,10 @@ tickets/<KEY>/
   log.md                  append-only dated journal
   reviews/<date>-<name>.md  one checklist per review (later phase)
   spec/                   design spec, owned by the architect agent
-    spec.md               the current design
-    decisions.md          the user's decisions, D1, D2, ...
+    spec.md               the design as currently intended
+    decisions.md          the user's decisions and divergences, D1, D2, ...
     qa.md                 append-only questions to the architect and its answers
+    vetting.md            what vetting a divergence found, V1, V2, ...
 ```
 
 ## Item IDs
@@ -43,7 +44,8 @@ records a code repo's git state (commits, uncommitted changes); the plugin leave
 `tickets/<KEY>/spec/` is written by the plugin's architect agent through `/devlog:design` and `/devlog:ask` (and by
 hand). The architect proposes; only the user decides. Each file is created when it first has content.
 
-**spec.md** is a free-form design document describing the current design. Suggested skeleton:
+The spec is a plan, not a rule: the code may diverge from it when the user chooses. **spec.md** is a free-form design
+document describing the design as currently intended. Suggested skeleton:
 
 ```
 # <KEY> — <title>: design spec
@@ -71,7 +73,21 @@ Alternatives: per-request cache (repeated loads); none (slow quotes)
 
 IDs `D1`, `D2`, … are per ticket and never reused. The `date:` line may add, separated by ` · `: `source: <path>`
 (a decision stated in a seeded document; reason and alternatives only if the document gives them), `supersedes: Dn`,
-`settles: qa <time>`. A superseded entry stays, with ` (superseded by Dm)` appended to its heading.
+`settles: qa <time>`, `resolves: Vn`. A superseded entry stays, with ` (superseded by Dm)` appended to its heading.
+
+A **divergence** (the code departs from the plan and the user keeps it) is a `D` entry tagged `divergence`, with the
+user's reason, the old plan in `Planned:` and the code in `Code:`; spec.md is then updated to the new intent:
+
+```
+## D5 — Cache profiles in-process
+date: 2026-11-24 · divergence · supersedes: D3
+Decision: in-process cache in each API instance, one entry per account
+Reason: a shared cache wasn't worth it for two instances
+Planned: one shared cache, invalidated on profile import (D3; spec §Design > Caching)
+Code: src/cache/profile.ts:12
+```
+
+When no earlier `D` entry covered what diverged, `changes: spec §<heading>` takes the place of `supersedes:`.
 
 **qa.md** is an append-only log of questions to the architect:
 
@@ -86,8 +102,23 @@ Refs: spec §Interfaces and data; D2
 The heading's status is `answered` or `open`; an open entry later settled by a decision becomes `settled: D4`.
 Entries are otherwise never rewritten.
 
+**vetting.md** records the findings from vetting a divergence: other parts of the spec, decisions, open questions or code
+that assumed the old plan.
+
+```
+## V2 — Import invalidation reaches one instance only
+time: 2026-11-24 10:12 · from: D5
+Affects: spec §Design > Invalidation; src/import/run.ts:48
+Problem: the import clears the cache of the instance that ran it; the other instance serves the old profile.
+Options: (a) broadcast an invalidation event; (b) short TTL as the bound on staleness
+Status: open
+```
+
+IDs `V1`, `V2`, … are per ticket and never reused; `from:` is the divergence. `Status:` is `open`, `resolved: <how,
+or Dn>` or `dismissed: <reason>`, and is the only line that changes.
+
 In `log.md`, a `spec` entry records seeding or merging a document (with its `source:`) and a `decision` entry names
-the `D` IDs written.
+the `D` IDs written (for a divergence, also the `V` IDs its vet found).
 
 ## Sync
 

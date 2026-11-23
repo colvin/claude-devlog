@@ -25,8 +25,9 @@ Arguments: `$ARGUMENTS`
    settle it. Don't reword or summarise it, and add no commentary or answer of your own.
 
 Don't turn an `open` answer or its options into ticket items or log entries; the user captures explicitly if they
-want one. If the user then decides an open point, that's a decision: follow "When the user decides" in the
-`devlog:design` skill.
+want one. If the user then decides an open point, or keeps an unrecorded divergence the answer points out ("keep what
+the code does, because …"), that's a decision: follow "When the user decides" in the `devlog:design` skill. The ask
+itself never records a divergence.
 
 ## Reaching the architect
 

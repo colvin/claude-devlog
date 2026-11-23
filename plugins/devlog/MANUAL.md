@@ -85,7 +85,7 @@ repo's git to you (see [Code repos are yours](#code-repos-are-yours)).
 | `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket. | Creates the ticket on first use; sets `active`; fills in an empty `branch:` |
 | `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
-| `/devlog:design [KEY] [path \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, or (no argument) show its outline, latest decisions and open questions. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); logs `spec` / `decision` entries; syncs after seeding or merging |
+| `/devlog:design [KEY] [path \| sync [scope] \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, compare the spec with the code (`sync`, optionally limited to a section or topic) and record the divergences you keep, or (no argument) show its outline, latest decisions, open questions and open findings. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); logs `spec` / `decision` entries; syncs after seeding or merging |
 | `/devlog:ask [KEY] <question>` | Ask the architect about the ticket's design; it answers from the spec, the decisions and the code | Appends to `spec/qa.md` |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
@@ -148,9 +148,10 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
     ticket.md            Where I am, Todo, Questions, Follow-ups, Ideas, Reviews
     log.md               append-only journal
     spec/                design spec, owned by the architect (see The design spec)
-      spec.md            the current design
-      decisions.md       your decisions, D1, D2, ...
+      spec.md            the design as currently intended
+      decisions.md       your decisions and divergences, D1, D2, ...
       qa.md              questions to the architect and its answers
+      vetting.md         what vetting a divergence found, V1, V2, ...
 ```
 
 - **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
@@ -191,9 +192,10 @@ trade-offs, but writes a decision only when you've made it, and only edits the s
 
 | File | Holds |
 |---|---|
-| `spec.md` | The current design, free-form. Suggested sections: Context and goals, Design, Interfaces and data, Open points. A `source:` line names the document it was seeded from, if any. |
-| `decisions.md` | Your decisions, `D1`, `D2`, … (never reused): title, date, decision, reason, alternatives considered. A replaced decision stays, marked `superseded by Dn`. Decisions taken from a seeded document are marked with its `source:`. |
+| `spec.md` | The design as currently intended, free-form. Suggested sections: Context and goals, Design, Interfaces and data, Open points. A `source:` line names the document it was seeded from, if any. |
+| `decisions.md` | The history: your decisions, `D1`, `D2`, … (never reused): title, date, decision, reason, alternatives considered. A replaced decision stays, marked `superseded by Dn`. Decisions taken from a seeded document are marked with its `source:`; divergences are marked `divergence`. |
 | `qa.md` | Append-only log of questions to the architect: time, question, answer, references. An answer the spec doesn't settle is marked `open`, with options if it has some. |
+| `vetting.md` | What vetting a divergence found (the findings), `V1`, `V2`, … (never reused): time, the divergence it came from, what's affected, why it's a problem, and a status (`open`, `resolved`, `dismissed`). |
 
 The exact formats are in `templates/workspace/README.md`, which new workspaces get as their `README.md`; the
 architect knows them either way.
@@ -214,11 +216,40 @@ answer grounded in the spec, citing sections and `D` IDs, plus the code where re
 appended to `qa.md`. When the spec doesn't settle something, the answer says so and is marked `open`. Open answers
 don't become ticket items by themselves; capture one explicitly if you want it.
 
-**`/devlog:design` with no argument** shows the spec's outline, its latest decisions and its open questions.
+**`/devlog:design` with no argument** shows the spec's outline, its latest decisions, its open questions and its
+open findings.
 
-**The architect and your code.** It reads the code repo to check the spec against it and says where they disagree,
-but it can't change code or run git: it has no shell, and it writes only inside `spec/` (plus the scratch
-directory).
+**Plan and code.** The spec is your plan, not a rule; you diverge from it in the code when you choose. spec.md always
+describes the design as currently intended, and decisions.md keeps the history. When you keep a divergence, it's
+recorded as a `D` entry marked `divergence` with your reason and what was planned, superseding the planned decision
+(or naming the spec section it changes when no decision covered it), and spec.md is updated to the new intent. A
+divergence you state ("I went with an in-process cache instead of Redis, because there are only two instances") is
+recorded the same way. When an answer from `/devlog:ask` finds the code and the spec differ, it says so, with both
+references and whether a recorded divergence covers it, but records nothing.
+
+**Syncing the spec with the code.** `/devlog:design sync` (or "reconcile the spec with the code") has the architect
+walk the spec section by section against the code and classify each point as as planned, diverged or not built yet.
+`/devlog:design sync caching` limits the walk to matching sections, which helps with large specs. It writes nothing
+and replies with counts, then each divergence numbered, with the spec and code references, the proposed `D` entry and
+spec edit, and a request for your reason (a guess, if offered, is labelled). Answer per item: `1 accept, reason: two
+instances only; 2 reject`. Accepting records the divergence; rejecting means the code is wrong and the plan stands,
+and nothing is written. Not-built-yet items are listed briefly; they aren't errors. The report itself isn't logged;
+accepted divergences get a `decision` entry.
+
+**Vetting and findings.** After recording any divergence, from a sync or one you stated, the architect traces what
+assumed the old plan: other spec sections, decisions, open questions, and code depending on the changed thing. It
+reports concrete problems (a broken invariant, an interface that no longer fits, unbuilt work designed around the old
+shape, a contradicted decision) with references, and records each as a finding in `vetting.md`, `V1`, `V2`, …; if it
+finds nothing it says so in one line and writes nothing. It never fixes code, and changes the spec for knock-on
+effects only when you decide, though it may offer options. Settle findings in plain words: "V2 dismissed,
+intentional", "V1 resolved by D6". Findings don't become ticket items unless you say so. (The file isn't called
+`findings.md` because Claude Code blocks subagents from writing files named `FINDINGS*`, `REPORT*`, `SUMMARY*` or
+`ANALYSIS*.md`.)
+
+Sync and vetting run only when you ask or record a divergence, never from park, checkpoint, ticket or hooks.
+
+**The architect and your code.** It reads the code repo to compare the spec with it, but it can't change code or run
+git: it has no shell, and it writes only inside `spec/` (plus the scratch directory).
 
 **Sessions.** The architect is spawned once per ticket per session and reused for later `/devlog:design` and
 `/devlog:ask` calls, so it keeps the conversation's context. In a new session it starts fresh and rebuilds from

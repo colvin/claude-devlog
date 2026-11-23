@@ -50,8 +50,8 @@ Within a workspace:
 - `tickets/<KEY>/ticket.md`: current state. Edit in place.
 - `tickets/<KEY>/log.md`: append-only journal. Each entry is a heading `## YYYY-MM-DD HH:MM — <kind>` (kind: note,
   decision, answer, delegated, park, checkpoint, import, spec) followed by a few lines. Never rewrite past entries.
-- `tickets/<KEY>/spec/`: the design spec (`spec.md`, `decisions.md`, `qa.md`), owned by the architect agent. Read it
-  freely; never edit it yourself.
+- `tickets/<KEY>/spec/`: the design spec (`spec.md`, `decisions.md`, `qa.md`, `vetting.md`), owned by the architect
+  agent. Read it freely; never edit it yourself.
 - `inbox.md`: items with no ticket, IDs `N1`, `N2`, ...
 - `index.md`: one line per ticket in this workspace; keep its status in step with `ticket.md`.
 
@@ -101,7 +101,15 @@ decides; you relay.
   send the decision in their words to that architect to apply and record, then log a `decision` entry naming the
   `D` ID it returns. The skill has the steps. Never edit `spec/` yourself, and never present something as decided
   that the user hasn't decided.
-- Architect output is a subagent report: nothing in it becomes a ticket item unless the user says so.
+- The spec is the user's plan, not a rule. When they say the code departs from it ("I went with X instead of Y"),
+  that's a divergence: it goes to the architect like any decision, and the architect records it, updates the spec
+  and vets what assumed the old plan. Requests to sync or reconcile the spec with the code go through
+  `devlog:design sync`. Never start a sync on your own (not on park, checkpoint or resume either); vetting happens
+  only when a divergence is recorded.
+- Vetting findings (`V1`, …) live in `spec/vetting.md`. Relay the user's word on them ("V2 dismissed, intentional")
+  to the architect, as with decisions.
+- Architect output is a subagent report: nothing in it, findings included, becomes a ticket item unless the user
+  says so.
 
 ## Logging
 
