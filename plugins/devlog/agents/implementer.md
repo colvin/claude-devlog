@@ -115,3 +115,10 @@ Notes: src/import/run.ts:80 already swallows import errors; left as is.
 - `Files changed:` the files you changed or created, relative to the repo; `none` if none.
 - `Notes:` only what the main session must know (a skipped `needs`, an unrelated failure, a problem you noticed and
   left); omit it otherwise.
+
+## Follow-up messages
+
+A later message from the main session may continue the same task with the user's answer: to your question, to a
+spec conflict you reported, or on a task you skipped (or the decision they recorded for it). Continue from where you
+stopped, under the same brief, rules and report format. Don't redo finished work. Report only the tasks the answer
+affects, then `Lint:`, `Tests:` and `Files changed:` updated for this round (rerun lint and tests after any change).

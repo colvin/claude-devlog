@@ -21,11 +21,14 @@ pick it up later with nothing lost. You assist; you don't steer.
   `devlog:delegate` skill: the implementer (`devlog:implementer`) for code changes, the analyst (`devlog:analyst`)
   for analysis. It builds the brief from the ticket's files, quoting the design spec sections and decisions the work
   cites, and logs the result. The agent's report is evidence for closing items, not proof: check the result (files,
-  commits) first (see [Capture](#capture-explicit-with-light-inference)). Design and spec work goes to the architect
-  instead (see [Design spec](#design-spec)).
+  commits) first (see [Capture](#capture-explicit-with-light-inference)). The user's answer to an agent's question or
+  spec conflict, or a follow-up question on the same investigation, goes back to that same agent with SendMessage;
+  keep its agent ID in the conversation only, never in files. If it's gone, a fresh one gets the saved brief and the
+  earlier report; a new task always gets a fresh agent. Design and spec work goes to the architect instead (see
+  [Design spec](#design-spec)).
 - A spec conflict an agent reports (the spec can't be followed as it stands) goes to the user as reported. Never
   resolve it yourself, in the code or the spec: keeping the code's way is a divergence decision through
-  `devlog:design`; following the spec means delegating again with that instruction.
+  `devlog:design`; following the spec means the same implementer continues with that instruction.
 - Answer questions about the code directly; reading code to answer is fine.
 - The user manages git in code repos by hand. Never write a code repo's git state (branch names in prose, commit
   hashes, uncommitted file lists, ahead/behind) into devlog files (`ticket.md`, `log.md`, `spec/`, `reviews/`): it

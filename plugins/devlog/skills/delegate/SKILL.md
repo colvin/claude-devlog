@@ -1,8 +1,8 @@
 ---
 name: delegate
-description: Hand code work or an investigation to a devlog subagent. The implementer (devlog:implementer) makes code changes and runs lint and tests; the analyst (devlog:analyst) answers why, where, options or impact questions read-only. The brief is built from the ticket's files, quoting the spec sections and decisions that planned items cite, and saved in scratch. The skill then relays the agent's report, logs a delegated entry, checks off the items it verifiably finished, and passes spec conflicts to the user. Use when the user runs /devlog:delegate, asks for code to be written or changed ("implement T16 and T17", "fix the retry loop", "add the migration"), or asks for an investigation or analysis ("find out why the import is slow", "compare the options for X", "what would changing Y affect"). Not for quick questions about the code, which are answered directly, or for design and spec work, which goes to devlog:design.
+description: Hand code work or an investigation to a devlog subagent. The implementer (devlog:implementer) makes code changes and runs lint and tests; the analyst (devlog:analyst) answers why, where, options or impact questions read-only. The brief is built from the ticket's files, quoting the spec sections and decisions that planned items cite, and saved in scratch. The skill then relays the agent's report, logs a delegated entry, checks off the items it verifiably finished, and passes spec conflicts to the user; the user's answer to the agent's question or spec conflict, or a follow-up question on the same investigation, goes back to that same agent. Use when the user runs /devlog:delegate, asks for code to be written or changed ("implement T16 and T17", "fix the retry loop", "add the migration"), or asks for an investigation or analysis ("find out why the import is slow", "compare the options for X", "what would changing Y affect"). Not for quick questions about the code, which are answered directly, or for design and spec work, which goes to devlog:design.
 argument-hint: "[TICKET-KEY] [implement | analyze] <request | Tn …>"
-allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Read, Glob, Grep, Write, Edit, Agent
+allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Read, Glob, Grep, Write, Edit, Agent, SendMessage
 ---
 
 # Delegate
@@ -129,7 +129,9 @@ result, or start on the result before it arrives.
    open: <what it couldn't determine, in a few words>
    ```
 
-   omitting `open:` when nothing was left open.
+   omitting `open:` when nothing was left open. A resumed round (see [Follow-ups](#follow-ups)) appends its own
+   entry, marked on the first line: `implementer, resumed: T17 · brief: <the same brief path>` or `analyst, resumed:
+   <the follow-up in a few words> · brief: <the same brief path>`.
 3. **Closing items** (implementer, named items only), following the output style's rule for closing on your own
    judgement. The report is evidence, not proof.
    - **done**: before checking the item off, check the actual result: read the changed files where the item's work
@@ -144,12 +146,39 @@ result, or start on the result before it arrives.
      The analyst's answers close nothing.
 4. **Spec conflicts** in the report are the user's to settle; never resolve one yourself, pick an option, or make
    one an item. After the report, one line: `Spec conflicts are yours to settle: keep the code's way (recorded as a
-   divergence through /devlog:design) or follow the spec (delegated again with that instruction).` When the user
-   answers:
+   divergence through /devlog:design) or follow the spec (the same implementer continues with that instruction).`
+   When the user answers:
    - **Keep the code's way** (or another design they state): a decision on the spec. Follow "When the user decides"
      in the `devlog:design` skill, which has the architect record the divergence, vet it and run the re-plan check.
-     The item stays open; when the user asks for it again, delegate as usual, and the new brief quotes the new `D`
-     entry.
-   - **Follow the spec**: delegate the same items again, with the constraint `Follow <spec ref> as written; the user
-     chose the spec over: <the conflict in a few words>`.
+     Then send the implementer the outcome so it can finish the part it left undone (see
+     [Follow-ups](#follow-ups)).
+   - **Follow the spec**: send the user's answer to the same implementer (see [Follow-ups](#follow-ups)).
 5. **No sync.** The log entry and item changes go up with the next workspace sync.
+
+## Follow-ups
+
+A follow-up on the same task goes back to the agent that did it, so it keeps its context. Keep each agent's ID (from
+the Agent result) for the rest of the session, in the conversation only: never write it to a file, the brief or the
+log. It's only valid in this session, the same as the architect's.
+
+- **Implementer.** After a report with a task `skipped` or `partial`, a `Spec conflicts:` block, or a question under
+  `Notes:`, the user's answer on that task resumes the same implementer. Send it with `SendMessage` (load that tool
+  with ToolSearch first if it's deferred):
+  - **Follow the spec, or an answer** ("follow the spec, add the lookup", "use option b", an answer to its
+    question): the user's words verbatim, then the line `Continue the task with this answer. Same rules and report
+    format.`
+  - **Keep the code's way** on a spec conflict: only after the divergence is recorded (Result step 4), the outcome,
+    e.g. `The user kept <X>; recorded as D7: <decision line>. Continue under that.`
+- **Analyst.** A follow-up question on the same investigation, right after its report ("dig into the second point",
+  "what about X?"), goes to the same analyst the same way: the user's words verbatim, then `Continue the
+  investigation with this follow-up. Same rules and report format.` No new brief.
+- **Then** wait to be notified that it has finished, and handle its report exactly like a first one
+  ([Result](#result)): show it, log it (marked `resumed`), close items after checking, relay spec conflicts.
+- **Fallback.** If the send is refused or there's no ID (a new session, `/clear`, or compaction lost it), spawn a
+  fresh agent as in [Spawn](#spawn). Its prompt is the saved brief, re-read from the file, then a section
+  `## Earlier attempt` with the previous report verbatim, then `## The user's answer` with their words (or the
+  recorded outcome), then `Brief saved at <path>.` Say so in one line: `The earlier <implementer | analyst> is gone;
+  started a fresh one with the brief and its last report.` Log it as a normal `delegated` entry with the same brief
+  path.
+- **New tasks.** Other items, a different request or a new topic is a new delegation: a fresh agent and a new brief.
+  Only follow-ups on the same task resume.

@@ -315,8 +315,16 @@ say `Batch R<n> is empty` and stop.
 5. **Show** the agent's report lines verbatim, then the rollup line. If it reported spec conflicts, add the one line
    from the `devlog:delegate` skill's Result step 4 (`Spec conflicts are yours to settle: …`) and handle the user's
    answer as it says: keeping the code's way is a divergence decision through "When the user decides" in the
-   `devlog:design` skill; following the spec means queueing the finding again with that instruction. Never resolve
-   a conflict yourself. Nothing else.
+   `devlog:design` skill, and its outcome then goes to the same implementer (step 6); following the spec goes to the
+   same implementer as the user's answer. Never resolve a conflict yourself. Nothing else.
+6. **Follow-ups.** When the report has failed or skipped findings with a question, or spec conflicts, and the user
+   answers in this session, resume the same implementer as the `devlog:delegate` skill's "Follow-ups" section says:
+   keep its agent ID in the conversation only, never in a file; send with `SendMessage` the user's words verbatim,
+   then `Continue the task with this answer. Same rules and report format.` (for a kept divergence, the outcome line
+   that section gives). Its report keeps this review's format; handle it as in steps 3–5, with the log entry's first line
+   `review R<n> batch, resumed: …`. If the send is refused or the agent is gone, spawn a fresh implementer as in step
+   2 with the saved brief re-read from its file, a section `## Earlier attempt` with the previous report, and the
+   user's answer, and say in one line that it started fresh.
 
 ## status
 

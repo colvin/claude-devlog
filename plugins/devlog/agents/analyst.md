@@ -61,3 +61,10 @@ Open:
 
 Answer first, then `Evidence:` (one line per point), then `Open:` (what you couldn't determine; omit it when
 nothing is open).
+
+## Follow-up questions
+
+A later message from the main session may continue the same investigation with the user's follow-up ("dig into the
+second point", "what about X?"). Continue from what you've already found, reading more as needed, under the same
+rules and report format. Don't redo or repeat what you've already answered; report only the points the follow-up
+affects.

@@ -359,8 +359,14 @@ sync. Without a tracked ticket it still works, with no ticket context, and logs 
 the code as it is, or needs a design decision the spec doesn't settle), it doesn't depart from it silently: it does
 what it can without contradicting the spec, leaves the rest undone, and reports the conflict with the spec reference,
 what the code needs instead, and the options. You decide: keep the code's way, which is a divergence recorded through
-`/devlog:design` (vetted, then the re-plan check), or follow the spec, and the work is delegated again with that
+`/devlog:design` (vetted, then the re-plan check), or follow the spec, and the implementer continues with that
 instruction. Neither the assistant nor the agent makes that choice.
+
+**Follow-ups.** Your answer to an agent's question, spec conflict or skipped item, or a follow-up question on the same
+investigation ("what about X?"), goes back to the same agent in the same session, so it keeps its context and
+finishes what it left; a review batch's implementer is resumed the same way. Agent IDs aren't stored anywhere: in a
+new session, or once the agent is gone, a fresh one starts from the saved brief plus the earlier report and your
+answer, and you're told so. A new task always gets a fresh agent.
 
 ## Reviews
 
