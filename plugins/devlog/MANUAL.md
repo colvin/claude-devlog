@@ -79,6 +79,7 @@ lists them.
 |---|---|---|
 | `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups. Makes it the session's current ticket. | Creates the ticket on first use; sets `active` |
 | `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
+| `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
 | `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts | No |
@@ -143,10 +144,26 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
 
 - **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
   resolution; dropped items are deleted.
-- **log.md** gets an entry for each park, checkpoint, decision, answered question and delegated task, plus a one-line
-  git snapshot at session end when the code repo changed.
+- **log.md** gets an entry for each park, checkpoint, import, decision, answered question and delegated task, plus a
+  one-line git snapshot at session end when the code repo changed.
 - Everything is plain markdown; edit by hand whenever you like. Keep the section headings and item forms from
   `README.md` so the tools can find things.
+
+### Importing an existing document
+
+A ticket already under way often has its own notes: a progress doc, a plan with checkboxes, a scratch file.
+`/devlog:import EN-6000 ~/notes/progress.md` (or "import ~/notes/progress.md into EN-6000"; without a key, the repo's
+ticket) brings it in:
+
+- **Where I am** is written from the document's current state and next step. Open tasks become todos, open questions
+  questions (keeping who to ask), deferred work follow-ups, speculative notes ideas.
+- Completed work becomes no items; it's summarised in one `import` entry in `log.md`, which names the source path.
+- A new ticket is created as `/devlog:ticket` would, titled from the document if it has a title. A ticket already
+  tracked is never overwritten: items are appended with the next free IDs, and the proposed **Where I am** replaces
+  the existing one only if you agree.
+- `ticket.md` gets a `source: <path>` header line. The document itself is never changed, moved or deleted.
+- Anything it can't classify confidently is left out and listed at the end, not guessed. Add those by hand or with a
+  capture.
 
 ## Working across machines
 

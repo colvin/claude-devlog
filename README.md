@@ -23,7 +23,7 @@ plugins/devlog/
   MANUAL.md                         user manual (read by /devlog:help)
   .claude-plugin/plugin.json
   output-styles/assistant.md        tracker persona and capture rules
-  skills/                           ticket (alias start), park, checkpoint, status, capture, sync, configure, help
+  skills/                           ticket (alias start), import, park, checkpoint, status, capture, sync, configure, help
   hooks/hooks.json                  SessionStart / SessionEnd
   scripts/devlog.sh                 config, git and sync plumbing (bash 3.2+, BSD/GNU, no jq)
   templates/                        ticket.md skeleton; workspace/ seed for new data repos
