@@ -34,12 +34,44 @@ Items in `ticket.md` carry a per-ticket ID by type, numbered upward and never re
 Items recorded from conversation rather than an explicit request end with `_(inferred)_`. Closed items stay in
 place, checked, with a short resolution: `- [x] Q2 ... → always hourly`. Dropped items are deleted.
 
+### Planned items
+
+Todo items written from the design spec's implementation plan (`/devlog:design plan`) are **planned items**: their
+text ends with the refs to what they implement, in parentheses, separated by `; `:
+
+```
+- [ ] T16 Add in-process profile cache (spec §Design > Caching; D5)
+- [ ] T17 Invalidate the cache on profile import (spec §Design > Invalidation; D3; needs T16)
+- [ ] T22 Rework profile loader for the shared store (was T14; D6)
+```
+
+Refs are spec sections (`spec §Design > Caching`) and decision IDs (`D5`), at least one of them, plus, only where
+they matter, `needs Tn` (can't start before Tn) and `was Tn` (reworks the done item Tn). Todo items without refs are
+**unplanned** (captured by hand); planning never changes them. Removing an item's refs by hand unplans it.
+
+When a design change makes a planned item obsolete, it is closed rather than deleted, so the plan's history stays:
+
+```
+- [x] T5 Add Redis profile cache (spec §Design > Caching; D3) → superseded by T21 (D6)
+- [x] T7 Add cache warm-up job (spec §Design > Warm-up) → dropped (D6)
+```
+
+An open item that delegated work left partly done may end with a note, after the refs on a planned item:
+`- [ ] T17 Invalidate the cache on profile import (spec §Design > Invalidation; D3; needs T16) · partial 2026-11-23:
+per-account keys left`. It doesn't change what the refs are.
+
+`superseded by Tm` means Tm replaces it; `dropped` means it's no longer needed. The parenthesis names the decision
+behind the change (or the spec section, when no decision covers it). A planned item that is done is closed like any
+other and never reopened or reworded: rework a design change calls for is a new item with `was Tn`. An open planned
+item may be reworded in place (same ID) when a design change refines it.
+
 Inbox items use the prefix `N` (`N1`, `N2`, ...).
 
 The `## Reviews` section of `ticket.md` holds one rollup line per review, not items (see [Reviews](#reviews)).
 
 The `branch:` line in a `ticket.md` header is the ticket's code branch, or empty when it isn't known. Nothing here
-records a code repo's git state (commits, uncommitted changes); the plugin leaves code repos' git to the user.
+records a code repo's git state (commits, uncommitted changes), which would go stale; the plugin never changes code
+repos' git state unless asked.
 
 ## Design spec
 
@@ -51,6 +83,7 @@ document describing the design as currently intended. Suggested skeleton:
 
 ```
 # <KEY> — <title>: design spec
+status: accepted 2026-11-23
 source: ~/docs/profiles-architecture.md
 
 ## Context and goals
@@ -59,8 +92,11 @@ source: ~/docs/profiles-architecture.md
 ## Open points
 ```
 
-The `source:` line appears only when the spec was seeded or merged from an existing document (one line each). The
-original document is never changed; from then on this file is the one to edit. Sections are cited as
+The `status:` line is `draft` (a new or seeded spec; also when the line is missing) or `accepted YYYY-MM-DD`, set
+when the user accepts the spec. Later design changes leave it as it is. Planning (see [Planned
+items](#planned-items)) starts from an accepted spec. The `source:` line appears only when the spec was seeded or
+merged from an existing document (one line each). The original document is never changed; from then on this file is
+the one to edit. Sections are cited as
 `spec §Design > Caching`.
 
 **decisions.md** records decisions the user has made, never the architect's own:
@@ -120,7 +156,9 @@ IDs `V1`, `V2`, … are per ticket and never reused; `from:` is the divergence. 
 or Dn>` or `dismissed: <reason>`, and is the only line that changes.
 
 In `log.md`, a `spec` entry records seeding or merging a document (with its `source:`) and a `decision` entry names
-the `D` IDs written (for a divergence, also the `V` IDs its vet found).
+the `D` IDs written (for a divergence, also the `V` IDs its vet found), or `spec accepted`. A `plan` entry records
+planned items added from the spec (their IDs and refs); changes to planned items that follow a design change are a
+`plan:` line in that change's `decision` entry (`plan: refine T17 · replace T16 → T21 · drop T18 · add T22`).
 
 ## Reviews
 
@@ -156,7 +194,7 @@ status: open
 ```
 
 - **Batch**: the queued findings, the files they touch, a rough size, and how they interact. Queued findings are
-  fixed only when the user says to implement the batch, by a coding subagent that never commits.
+  fixed only when the user says to implement the batch, by the plugin's implementer agent, which never commits.
 - **where:** is `path:line` in the code repo (or `PR`, or `unknown`), then any of `severity:` (the source's word),
   `source:` (`code-review`, `architect`, `import`), `by:` (the reviewer), `spec:` (`diverges` or `unrecorded
   decision`, with references). **problem:** is the source's own words; **fix:** appears when the source suggests one.
@@ -176,10 +214,29 @@ left out:
 The kind is `code-review`, `code-review + spec` or `import`. In `log.md`, a `review` entry records a review run or
 imported, and a `delegated` entry records a batch implemented.
 
+## Delegated work
+
+`/devlog:delegate` hands code work to the plugin's implementer agent, or an investigation to its analyst, with a brief
+built from `ticket.md` and, when there is one, the spec (the cited sections and current `D` entries, quoted). Briefs
+are kept in the scratch directory, not here. Each delegation gets a `delegated` entry in `log.md`:
+
+```
+## 2026-11-23 14:05 — delegated
+implementer: T16, T17 · brief: ~/.cache/devlog/brief-DL-1-20261123-1405.md
+T16 done: added the in-process profile cache in src/cache/profile.ts, with tests
+T17 partial: invalidation on import added; per-account keys left undone (spec conflict)
+spec conflicts: T17 (spec §Design > Caching; D5)
+lint: pass; tests: pass (14)
+files: src/cache/profile.ts, src/cache/profile.test.ts, src/import/run.ts
+```
+
+An analyst entry has `analyst: <the question> · brief: …`, the answer in a line or two, and `open:` for what it
+couldn't determine. An implemented review batch is a `delegated` entry too (see [Reviews](#reviews)).
+
 ## Sync
 
 Commits happen when `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:import` or `/devlog:sync` run,
-when `/devlog:design` seeds or merges a document, and when `/devlog:review` runs or imports a review. The plugin's
+when `/devlog:design` seeds or merges a document or applies a plan, and when `/devlog:review` runs or imports a review. The plugin's
 hooks never sync; ending a session leaves uncommitted edits on disk, and the next sync commits them as `devlog:
 leftover changes`. Push and pull happen only when this repo has an `origin` remote and `1.1.1.1` answers a ping;
 otherwise the skip is reported in the sync line. The sync line says what happened (e.g. `sync: committed, pushed`,

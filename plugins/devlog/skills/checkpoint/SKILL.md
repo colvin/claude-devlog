@@ -20,8 +20,8 @@ User's note: `$ARGUMENTS`
    - the current thread of thought: what they are about to do or weighing, and why
    - the user's note, kept in their words
    Use what happened in this conversation. Don't invent intent; if the session gives little to go on, keep it short
-   and factual. Don't run git in the code repo or record its branch, commits or uncommitted changes; mention code
-   state only as the user described it.
+   and factual. Never record the code repo's branch, commits or uncommitted changes here (they go stale); mention
+   code state only as the user described it.
 3. Leave the status alone: don't change `status:` in `ticket.md` or touch `index.md`.
 4. Append a `checkpoint` entry to `log.md`: `## <YYYY-MM-DD HH:MM> — checkpoint`, then one line on what changed
    since the last entry.

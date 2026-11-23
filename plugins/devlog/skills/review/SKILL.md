@@ -1,6 +1,6 @@
 ---
 name: review
-description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss); implement the queued batch through a coding subagent on the user's word. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, or gives a decision on a finding by its ID (R1.3).
+description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss); implement the queued batch through devlog's implementer agent on the user's word. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, or gives a decision on a finding by its ID (R1.3).
 argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | next [Rn] | status [Rn] | implement [Rn] | Rn.m <decision>]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api --method GET:*), Read, Glob, Grep, Edit, Write, Skill, Agent, SendMessage, AskUserQuestion
 ---
@@ -14,7 +14,7 @@ write in a session.
 Arguments: `$ARGUMENTS`
 
 You keep the checklist; the user decides every finding. Never fix a finding yourself, not even a one-character
-change: queued findings wait in the batch until the user says to implement it, and then only the batch coding agent
+change: queued findings wait in the batch until the user says to implement it, and then only the implementer agent
 changes code. Findings are not ticket items; only a deferred one becomes a follow-up.
 
 ## Key and mode
@@ -116,7 +116,7 @@ suggest importing its output once it's in. Use `max` only when the user typed it
      @{upstream}...HEAD` then `git diff HEAD` appended (no upstream: `git diff main...HEAD`, or `master`, then `git
      diff HEAD`); a PR, `gh pr diff <number>`; a branch, `git diff main...<branch>` (or `master`); a range, `git
      diff <range>`. Run each command on its own (`>` then `>>`), not grouped or chained. A path target needs no
-     diff. Run no other git command.
+     diff.
    - Send the architect (see [Reaching the architect](#reaching-the-architect)) `Review: check the change in <diff
      path> (target: <target>) against the spec. Write nothing.` For a path target: `Review: check <path> against the
      spec. Write nothing.` Don't wait for it yet.
@@ -245,7 +245,8 @@ showed last. For each:
 - **reopen** / **unqueue**: back to `open`.
 - On a spec finding, keeping the code as it is ("R1.5: keep Redis, two instances need a shared cache", or accepting
   a recommendation to keep the code) is a divergence decision: follow "When the user decides" in the `devlog:design`
-  skill, then set `won't fix: divergence recorded as D<n>`.
+  skill, then set `won't fix: divergence recorded as D<n>`. That includes its re-plan check: when the ticket has
+  planned items, finish the re-plan dialog (and apply what the user accepts) before presenting the next finding.
 
 Then update the Batch block (when the batch changed) and the rollup line. Acknowledge with one line, `→ R1.3 won't
 fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`. If the decision was about the finding `next` just showed, present the
@@ -258,54 +259,64 @@ Only when the user says so (`implement`, "implement the batch", "fix the queued 
 by fixing anything in this session. The batch is the current review's queued findings (or the review named). Empty:
 say `Batch R<n> is empty` and stop.
 
-1. Spawn a `general-purpose` agent and wait for it, with this brief:
+1. **Brief.** Build it from the files, read now (the review file, `ticket.md`, the spec files):
 
    ```
+   # Brief: <KEY> · review R<n> batch · <YYYY-MM-DD HH:MM>
+
    Fix these review findings in the code repo at <working directory>, for ticket <KEY> (<title>).
-   Ticket context: <Where I am, 1-3 lines>.[ The design spec is in <ticket dir>/spec (read only, for reference).]
+   Ticket context: <Where I am, 1-3 lines>.
+   Scratch dir: <scratch dir>
 
    R1.2 — <title>
    where: <where>
    problem: <problem>
+   spec: <the finding's spec: line, if any>
    suggested fix (from the review): <fix, if any>
    user's instructions (these win over the suggested fix): <instructions, if any>
 
    <… each queued finding …>
    Interactions noted: <the Batch block's interactions line, if any>
 
-   Rules:
-   - Fix exactly these findings. No unrelated refactors, renames or reformatting.
-   - Don't commit, push, switch or create branches, stash, reset, or otherwise change git state. Read-only git
-     (status, diff) is fine.
-   - Don't install, add or upgrade dependencies, and don't change lint, test or CI configuration to make things pass.
-     Don't skip, disable or weaken tests or lint rules. Add or adjust a test only where a fix needs it.
-   - Temporary files go in <scratch dir>, never in the repo.
-   - If a finding is wrong, already fixed, or needs a decision you can't make, leave it unchanged: mark it skipped
-     and say why.
+   Fix exactly these findings. If a finding is wrong, already fixed, or needs a decision you can't make, leave it
+   unchanged: mark it skipped and say why. A finding you could fix only in part is failed, saying what's done and
+   what's left.
 
-   Verify: find the project's lint and unit test commands from the repo itself (package.json scripts, Makefile,
-   justfile, CLAUDE.md, README, CI config such as .github/workflows, pyproject.toml/tox.ini, Cargo.toml, go.mod).
-   After your changes, run the linter (on the changed files if it can be scoped) and the unit tests that cover the
-   changed code (the whole suite if it's quick or can't be targeted). If a fix makes lint or tests fail and you
-   can't resolve it within the rules, mark it failed. Report every failure; never hide, skip or soften one. If a
-   failure looks unrelated to your changes, say why.
+   ## Design context
+   <only when the ticket has spec/>
 
-   Report, and nothing else:
+   Report in this format (it replaces your default):
    R1.2: done | failed | skipped — <one line: what changed and in which files, or why not>
    …
+   Spec conflicts: <only if any, one item per conflict, as in your instructions>
    Lint: `<command>` — pass | fail: <what failed> | not run: <why>
    Tests: `<command>` — pass (<count>) | fail: <failing tests, one per line> | not run: <why>
    Files changed: <paths>
    ```
 
-2. Record each finding from its line in the report: **done** → `implemented (unverified) <time>: <its one line> ·
+   **Design context**, when `<ticket dir>/spec/` exists: build it as the `devlog:delegate` skill's "Design context"
+   section says (read `${CLAUDE_PLUGIN_ROOT}/skills/delegate/SKILL.md`), with the refs in the queued findings'
+   `spec:` lines in place of item refs: quote each cited spec section and current `D` entry verbatim under the
+   `Spec dir:` line. With a spec but no cited refs, the `Spec dir:` line and the line saying to consult it. Omit the
+   empty fields of a finding. Save the brief with Write as `<scratch>/brief-<KEY>-R<n>-<YYYYMMDD-HHMM>.md`.
+
+2. **Spawn** the implementer with the Agent tool, `subagent_type: devlog:implementer`, in the user's working tree (no
+   isolation), description `<KEY> review R<n> batch`, prompt the brief's full content, then a last line `Brief saved
+   at <path>.` Its own instructions cover git (read-only), dependencies, config, tests, scratch and verification, so
+   the brief doesn't repeat them. Wait to be notified that it has finished; never predict its result.
+3. Record each finding from its line in the report: **done** → `implemented (unverified) <time>: <its one line> ·
    lint <result> · tests <result>`; **failed** → stays `queued`, with ` · attempt <time> failed: <reason>`;
    **skipped** → `open: skipped by batch <time>: <reason>`. A finding the report doesn't mention: as failed, reason
-   `not reported`. Rewrite the Batch block (what's still queued, plus the `last implemented:` line) and the rollup
-   line.
-3. Append to `log.md` `## <YYYY-MM-DD HH:MM> — delegated`, then `review R<n> batch: implemented (unverified) <IDs>;
-   failed <IDs>; skipped <IDs>` (omit empty parts), `lint: <result>; tests: <result>`, and the files changed. No sync.
-4. **Show** the agent's report lines verbatim, then the rollup line, and nothing else.
+   `not reported`. (If the agent used its default outcome words anyway, `partial` counts as failed.) Rewrite the
+   Batch block (what's still queued, plus the `last implemented:` line) and the rollup line.
+4. Append to `log.md` `## <YYYY-MM-DD HH:MM> — delegated`, then `review R<n> batch: implemented (unverified) <IDs>;
+   failed <IDs>; skipped <IDs>` (omit empty parts), `spec conflicts: <IDs> (<refs>)` if any, `lint: <result>; tests:
+   <result>`, the files changed, and `brief: <brief path>`. No sync.
+5. **Show** the agent's report lines verbatim, then the rollup line. If it reported spec conflicts, add the one line
+   from the `devlog:delegate` skill's Result step 4 (`Spec conflicts are yours to settle: …`) and handle the user's
+   answer as it says: keeping the code's way is a divergence decision through "When the user decides" in the
+   `devlog:design` skill; following the spec means queueing the finding again with that instruction. Never resolve
+   a conflict yourself. Nothing else.
 
 ## status
 

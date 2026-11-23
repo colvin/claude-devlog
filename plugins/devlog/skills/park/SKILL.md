@@ -20,8 +20,8 @@ User's note: `$ARGUMENTS`
    - the thread of thought at the moment of stopping: what they were about to do or weighing, and why
    - the user's note, kept in their words
    Use what happened in this conversation. Don't invent intent; if the session gives little to go on, keep it short
-   and factual. Don't run git in the code repo or record its branch, commits or uncommitted changes; mention code
-   state only as the user described it.
+   and factual. Never record the code repo's branch, commits or uncommitted changes here (they go stale); mention
+   code state only as the user described it.
 3. Set `status: parked` in `ticket.md` and in the ticket's line in its workspace's `index.md` (the directory above
    `tickets/`).
 4. Append a `park` entry to `log.md`: `## <YYYY-MM-DD HH:MM> — park`, then one line on what changed this session.

@@ -28,8 +28,8 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
 5. If it's tracked with status `parked`, set `status: active` in `ticket.md` and in its line in that workspace's
    `index.md`.
 6. Run `devlog.sh repo-state --key <KEY>` from the working directory. It prints a read-only synopsis of the code
-   repo's git state, plus a `warning:` line when the current branch isn't the ticket's recorded branch. Run no other
-   git command.
+   repo's git state, plus a `warning:` line when the current branch isn't the ticket's recorded branch. Show it; don't
+   write it to any file.
 7. Read `ticket.md` and show the user, compactly:
    - the ticket title, its workspace (when there is more than one), the sync lines, and the `repo-state` lines
      verbatim (any warning included)

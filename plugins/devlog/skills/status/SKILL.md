@@ -18,7 +18,7 @@ rest of the session.
 
 Then run `devlog.sh repo-state` once for the working directory, with `--key <KEY>` when showing the current ticket
 (no argument). It prints a read-only synopsis of the code repo's git state, plus a `warning:` line if the current
-branch isn't the ticket's. Show its lines verbatim at the top. Run no other git command.
+branch isn't the ticket's. Show its lines verbatim at the top; don't write them to any file.
 
 - **No argument**: the session's current ticket, or `devlog.sh ticket`. Show its status, **Where I am**, open items by
   section (omit empty sections), review rollup lines (under `## Reviews`) verbatim, and the open item count of the inbox
