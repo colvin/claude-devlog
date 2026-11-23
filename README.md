@@ -29,8 +29,8 @@ plugins/devlog/
                                     it; spec check in reviews
   agents/implementer.md             code changes from a brief, with lint and tests; no git writes (devlog:implementer)
   agents/analyst.md                 read-only investigation and analysis (devlog:analyst)
-  skills/                           ticket (alias start), import, design, ask, delegate, review, park, checkpoint,
-                                    status, capture, sync, configure, help
+  skills/                           ticket (alias start), import, design, ask, delegate (alias implement), review,
+                                    park, checkpoint, status, capture, sync, configure, help
   hooks/hooks.json                  SessionStart: resume context from local files (no sync)
   scripts/devlog.sh                 config, workspace sync, resume, code repo synopsis (bash 3.2+, BSD/GNU, no jq)
   templates/                        ticket.md skeleton; workspace/ seed for new data repos

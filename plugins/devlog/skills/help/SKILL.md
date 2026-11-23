@@ -32,8 +32,9 @@ Question: `$ARGUMENTS`
      the spec is a plan, not a rule, so divergences you keep are recorded as decisions and vetted for knock-on
      effects. Then one line: `plan` turns the accepted spec into Todo tasks you accept in a dialog, and every later
      design change proposes matching task changes.
-   - **Work:** delegate, with a few words: the implementer changes code (lint and tests, no git changes), the analyst
-     investigates read-only; the brief quotes the spec the items cite, and spec conflicts come to you.
+   - **Work:** delegate (`/devlog:implement` is short for `delegate implement`), with a few words: the implementer
+     changes code (lint and tests, no git changes), the analyst investigates read-only; the brief quotes the spec the
+     items cite, and spec conflicts come to you.
    - **Reviews:** review. Then one line on the flow: `run` (code-review, plus a spec check) or `import` (PR, file,
      pasted text) → step through findings, each with a recommendation and an Accept / Dismiss dialog → queued ones
      form a batch → `implement` has the implementer agent fix them (it never changes git state).
