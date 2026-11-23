@@ -21,14 +21,18 @@
 #   scratch [NAME]           create and print the scratch directory, or a NAME subdirectory of it
 #   ticket [path]            print the ticket key for the repo at path (default: cwd): branch prefix,
 #                            else `git config devlog.ticket`
-#   init-ticket KEY [path]   create tickets/KEY in its workspace if missing; print its directory
+#   init-ticket KEY [path]   create tickets/KEY in its workspace if missing; print its directory. Records
+#                            the branch at path only if it is KEY's (see `ticket`); on an existing ticket, fills
+#                            in an empty `branch:` the same way
+#   repo-state [--key KEY] [path]
+#                            read-only synopsis of the code repo at path: branch, HEAD, uncommitted count,
+#                            ahead/behind upstream; with --key, warn if the branch isn't KEY's recorded branch
 #   commit [MESSAGE]         commit all changes in every workspace
 #   sync [MESSAGE]           commit, then pull (rebase) and push each workspace that has an origin, when online
-#   snapshot KEY [path]      append the code repo's git state at path to KEY's log.md
 #   resume [--nosync] [--key KEY] [path]
 #                            sync (unless --nosync), then print resume context for KEY (default: repo ticket)
 #   hook-start               SessionStart hook: resume, skipping sync after /clear or compaction
-#   hook-end                 SessionEnd hook: snapshot, commit, push
+#   hook-end                 SessionEnd hook: commit, pull, push every workspace
 #
 # Settings, highest precedence first: environment variable, config file, default.
 #   DEVLOG_DIR      data repo when no workspaces are configured   default: ~/devlog
@@ -325,37 +329,78 @@ count() { grep -cE "$1" "$2" 2>/dev/null || true; }
 
 upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
 
+# The branch checked out at path, if it belongs to KEY: its name carries KEY, or it carries no key and the repo's
+# `devlog.ticket` is KEY. Anything else (an unrelated branch, detached HEAD, not a repo) prints nothing.
+branch_for_key() {
+  [ "$(ticket_from_path "$2")" = "$1" ] || return 0
+  git -C "$2" symbolic-ref -q --short HEAD 2>/dev/null
+  return 0
+}
+
+# The branch recorded in a ticket.md header (`branch: X · started: …`); empty if none.
+recorded_branch() {
+  awk '/^branch:/ { sub(/^branch:[ \t]*/, ""); sub(/[ \t]*·.*$/, ""); print; exit }' "$1" 2>/dev/null
+}
+
+# Create the ticket if missing. On an existing ticket whose recorded branch is empty, fill it in when the branch at
+# path is the ticket's. Never records an unrelated branch.
 cmd_init_ticket() {
-  local key path="${2:-$PWD}" dir branch
+  local key path="${2:-$PWD}" dir branch esc tmp
   key=$(upper "$1")
   use_ws "$(ws_for_key "$key")"
   if ! is_repo; then echo "workspace $WS has no git repo at $DEVLOG" >&2; return 1; fi
   dir="$DEVLOG/tickets/$key"
+  branch=$(branch_for_key "$key" "$path")
   if [ ! -f "$dir/ticket.md" ]; then
     mkdir -p "$dir"
-    branch=$(git -C "$path" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
-    sed -e "s|{{KEY}}|$key|g" -e "s|{{BRANCH}}|$branch|g" -e "s|{{DATE}}|$(now)|g" \
+    esc=$(printf '%s' "$branch" | sed 's/[\\&|]/\\&/g') # branch names may hold & or |
+    sed -e "s|{{KEY}}|$key|g" -e "s|{{BRANCH}}|$esc|g" -e "s|{{DATE}}|$(now)|g" \
       "$PLUGIN_ROOT/templates/ticket.md" >"$dir/ticket.md"
     printf '# %s log\n\n## %s — created (%s)\n' "$key" "$(now)" "$(host)" >"$dir/log.md"
+  elif [ -n "$branch" ] && [ -z "$(recorded_branch "$dir/ticket.md")" ] && grep -q '^branch:' "$dir/ticket.md"; then
+    tmp="$dir/.ticket.md.$$"
+    awk -v b="$branch" '!done && /^branch:/ { sub(/^branch:[ \t]*/, ""); print "branch: " b " " $0; done = 1; next }
+      { print }' "$dir/ticket.md" >"$tmp" && mv "$tmp" "$dir/ticket.md"
   fi
   echo "$dir"
 }
 
-cmd_snapshot() {
-  local key path="${2:-$PWD}" log line branch head dirty last
-  key=$(upper "$1")
-  use_ws "$(ws_for_key "$key")"
-  log="$DEVLOG/tickets/$key/log.md"
-  [ -f "$log" ] || return 0
-  git -C "$path" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  branch=$(git -C "$path" rev-parse --abbrev-ref HEAD 2>/dev/null)
-  head=$(git -C "$path" rev-parse --short HEAD 2>/dev/null)
-  dirty=$(git -C "$path" status --porcelain 2>/dev/null | grep -c . || true)
-  line="git: $branch @ $head, $dirty uncommitted path(s)"
-  # Skip if the code repo has not changed since the last snapshot.
-  last=$(grep '^git: ' "$log" | tail -n 1)
-  [ "$line" = "$last" ] && return 0
-  printf '\n## %s — session end (%s)\n%s\n' "$(now)" "$(host)" "$line" >>"$log"
+# Read-only synopsis of the code repo at path. Never fetches or writes refs, index or config
+# (GIT_OPTIONAL_LOCKS=0 stops `git status` refreshing the index). Ahead/behind is against the last fetch.
+#   repo: <branch> @ <short> <subject> · <n> uncommitted · ahead A, behind B of <upstream>
+#   warning: on branch X, ticket KEY is on Y        (with --key, when the ticket's recorded branch differs)
+cmd_repo_state() {
+  local path="$PWD" key="" branch head subject dirty up counts line file rec
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --key) shift; key=$(upper "${1:-}") ;;
+      *) path="$1" ;;
+    esac
+    shift
+  done
+  cgit() { GIT_OPTIONAL_LOCKS=0 git -C "$path" "$@" 2>/dev/null; }
+  if ! cgit rev-parse --git-dir >/dev/null; then echo "repo: not a git repo"; return 0; fi
+  branch=$(cgit symbolic-ref -q --short HEAD)
+  if head=$(cgit rev-parse -q --verify --short HEAD); then
+    subject=$(cgit log -1 --format=%s HEAD | awk '{ print (length($0) > 60) ? substr($0, 1, 57) "..." : $0 }')
+    line="repo: ${branch:-detached HEAD} @ $head $subject"
+  else
+    line="repo: ${branch:-detached HEAD}, no commits yet"
+  fi
+  dirty=$(cgit status --porcelain | grep -c . || true)
+  line="$line · $dirty uncommitted"
+  if [ -n "$branch" ] && up=$(cgit rev-parse --abbrev-ref '@{upstream}') &&
+    counts=$(cgit rev-list --left-right --count "HEAD...@{upstream}"); then
+    set -- $counts
+    line="$line · ahead $1, behind $2 of $up"
+  fi
+  echo "$line"
+  [ -n "$key" ] || return 0
+  file="$(ws_dir "$(ws_for_key "$key")")/tickets/$key/ticket.md"
+  rec=$(recorded_branch "$file")
+  [ -n "$rec" ] && [ "$rec" != "$branch" ] &&
+    echo "warning: on ${branch:+branch }${branch:-detached HEAD}, ticket $key is on $rec"
+  return 0
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -607,7 +652,6 @@ cmd_hook_end() {
   cwd=$(hook_field cwd)
   cwd="${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}"
   key=$(ticket_from_path "$cwd")
-  [ -n "$key" ] && cmd_snapshot "$key" "$cwd"
   status=$(cmd_sync "devlog: session end ($(host))")
   [ -n "$key" ] || return 0
   # Record the ticket's own workspace sync problems in its log. "No origin" is normal for local-only, not news.
@@ -645,8 +689,7 @@ case "$cmd" in
     cmd_init_ticket "$@" ;;
   commit) cmd_commit "${1:-}" ;;
   sync) cmd_sync "${1:-}" ;;
-  snapshot) [ -n "${1:-}" ] || { echo "usage: devlog.sh snapshot KEY [path]" >&2; exit 2; }
-    cmd_snapshot "$@" ;;
+  repo-state) cmd_repo_state "$@" ;;
   resume) cmd_resume "$@" ;;
   hook-start) cmd_hook_start ;;
   hook-end) cmd_hook_end ;;

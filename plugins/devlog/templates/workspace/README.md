@@ -32,6 +32,9 @@ place, checked, with a short resolution: `- [x] Q2 ... → always hourly`. Dropp
 
 Inbox items use the prefix `N` (`N1`, `N2`, ...).
 
+The `branch:` line in a `ticket.md` header is the ticket's code branch, or empty when it isn't known. Nothing here
+records a code repo's git state (commits, uncommitted changes); the plugin leaves code repos' git to the user.
+
 ## Sync
 
 Commits happen when `/devlog:ticket`, `/devlog:park`, `/devlog:checkpoint`, `/devlog:import` or `/devlog:sync` run,

@@ -1,5 +1,5 @@
 {
-  "description": "Inject the branch ticket's resume point at session start; snapshot, commit and push at session end",
+  "description": "Inject the branch ticket's resume point at session start; commit, pull and push the devlog workspaces at session end",
   "hooks": {
     "SessionStart": [
       {

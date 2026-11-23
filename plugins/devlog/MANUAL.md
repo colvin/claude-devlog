@@ -67,22 +67,22 @@ but leaves the ticket active.
 `DL-1 todo: handle spaces in plugin paths` → `→ DL-1 T9`. `/devlog:status DL-1` shows it from anywhere.
 
 **Stopping.** `/devlog:park "was about to decide entity vs service validation"`. The assistant rewrites the resume
-point from the conversation and git state, marks the ticket parked, logs it, and syncs.
+point from the conversation, marks the ticket parked, logs it, and syncs.
 
 **Next day, other machine.** Start a session; the devlog repo pulls (when it has a remote and the network is up);
-`/devlog:ticket` shows the resume point you wrote. Uncommitted code changes don't travel, which is why the resume point
-lists them.
+`/devlog:ticket` shows the resume point you wrote. Code changes travel only if you pushed them; devlog leaves the code
+repo's git to you (see [Code repos are yours](#code-repos-are-yours)).
 
 ## Commands
 
 | Command | Does | Changes files |
 |---|---|---|
-| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups. Makes it the session's current ticket. | Creates the ticket on first use; sets `active` |
+| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket. | Creates the ticket on first use; sets `active`; fills in an empty `branch:` |
 | `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
-| `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts | No |
+| `/devlog:status [KEY \| all]` | Read-only view of one ticket, or one line per ticket with open counts, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo) | No |
 | `/devlog:capture [KEY] <type> <text>` | Explicit capture; types `todo`/`t`, `q`, `fu`, `idea`/`i`; optional ticket key first. For sessions without the persona. | Yes |
 | `/devlog:sync` | Commit, then pull and push if possible | Commits |
 | `/devlog:configure [KEY PATH]` | Show or change locations; can move existing data | Config file; optionally moves directories |
@@ -144,8 +144,13 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
 
 - **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
   resolution; dropped items are deleted.
-- **log.md** gets an entry for each park, checkpoint, import, decision, answered question and delegated task, plus a
-  one-line git snapshot at session end when the code repo changed.
+- **log.md** gets an entry for each park, checkpoint, import, decision, answered question and delegated task. It
+  records nothing about the code repo's git state.
+- **The `branch:` header** in `ticket.md` names the ticket's code branch. It's recorded only when the branch is the
+  ticket's (it starts with the key, or carries no key and the repo's `devlog.ticket` is the key), so a ticket started
+  or imported from `main` or another ticket's branch gets an empty one. `/devlog:ticket` fills an empty one in when run
+  on the ticket's branch, and warns when you're on a different branch from the recorded one. Edit or empty the line by
+  hand if it's wrong; empty means no warning.
 - Everything is plain markdown; edit by hand whenever you like. Keep the section headings and item forms from
   `README.md` so the tools can find things.
 
@@ -362,8 +367,8 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 |---|---|---|
 | Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
-| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, snapshots. Bash 3.2+, BSD or GNU tools, no `jq`. |
-| Hooks | `hooks/hooks.json` | SessionStart: sync (skipped after `/clear` and compaction) and print the resume context into the session. SessionEnd: git snapshot, commit, push. |
+| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`). Bash 3.2+, BSD or GNU tools, no `jq`. |
+| Hooks | `hooks/hooks.json` | SessionStart: sync (skipped after `/clear` and compaction) and print the resume context into the session. SessionEnd: commit, pull and push the workspaces. |
 | Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |
 
 **Current ticket**: the key at the start of the branch name (`EN-5722-…` → `EN-5722`), else the repo's
@@ -377,7 +382,17 @@ file edits by Claude, which is why the permission rules above matter.
 **Hooks are optional.** `/devlog:ticket` does the start-of-session sync and resume; `/devlog:park` (or
 `/devlog:checkpoint`, mid-ticket) does the commit and push. Where hooks are disabled (`"disableAllHooks": true`, as in
 some repos' `.claude/settings.local.json`), use those commands and nothing is lost except the automatic resume summary
-and the session-end snapshot.
+and the session-end sync.
+
+### Code repos are yours
+
+You manage git in your code repos by hand, so devlog doesn't run git there, record or report its state, or offer to
+commit, push or switch branches, unless you ask. Park, checkpoint and import write nothing about commits, branches or
+uncommitted changes. The exceptions are `/devlog:ticket` and `/devlog:status`, which show one read-only synopsis line
+(`devlog.sh repo-state`: branch, HEAD and subject, uncommitted file count, ahead/behind the upstream as of your last
+fetch) and a `warning:` line when the branch isn't the ticket's; producing it never fetches or writes anything.
+devlog does read the branch name and the `devlog.ticket` / `devlog.workspace` git config to find the ticket and inbox,
+and its own data repos still sync automatically.
 
 ## Troubleshooting
 
@@ -391,6 +406,7 @@ and the session-end snapshot.
 | `[committed; ]sync skipped: offline` | 1.1.1.1 didn't answer (offline, or ICMP blocked). Commits are kept; next sync pushes. |
 | `rebase … conflicted` | Two machines edited the same lines. Resolve in the data repo by hand, then `/devlog:sync`. |
 | `No devlog repo found` / `sync skipped: no git repo at …` | A workspace (or `DEVLOG_DIR`) points somewhere without a git repo. Check `devlog.sh config`; clone it there, or `devlog.sh workspace add` a new path to create one. |
+| `warning: on branch X, ticket KEY is on Y` | You're not on the branch recorded in the ticket's `branch:` header. Check out the ticket's branch yourself, or fix or empty that line in `ticket.md` if it's wrong. |
 | A ticket landed in the wrong workspace | Its prefix isn't listed where you expected. `devlog.sh workspace for <KEY>` shows the routing; `devlog.sh workspace prefixes <name> …` fixes it. Move the existing ticket directory and its `index.md` line by hand. |
 | Commits fail | No git identity on this machine: set `user.name` and `user.email`. |
 

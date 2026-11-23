@@ -17,16 +17,22 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
    the repo has no ticket key (branch or `devlog.ticket`) and ask which ticket; stop there.
 2. Run `devlog.sh resume --key <KEY>` from the working directory. This syncs (when possible) and prints the resume
    context, including which workspace the ticket belongs to. Note its sync lines.
-3. If it reports the ticket is not tracked yet:
-   - Run `devlog.sh init-ticket <KEY>`. It creates the ticket in the right workspace and prints its directory.
+3. Run `devlog.sh init-ticket <KEY>`. It prints the ticket's directory and creates the ticket in the right workspace
+   if it isn't tracked yet. It records the current branch in the `branch:` header only if the branch is the ticket's
+   (and on a tracked ticket only fills in an empty one), so don't edit that line yourself.
+4. If step 2 reported the ticket not tracked yet:
    - Fill the title in the first line of `ticket.md` from the branch name (e.g. `EN-5722-normalized-profiles` →
      `Normalized profiles`), or leave it for the user if the branch doesn't match the key.
    - Add `- [<KEY>](tickets/<KEY>/ticket.md) — active — <title>` to that workspace's `index.md` (the directory
      above `tickets/`).
-4. If it's tracked with status `parked`, set `status: active` in `ticket.md` and in its line in that workspace's
+5. If it's tracked with status `parked`, set `status: active` in `ticket.md` and in its line in that workspace's
    `index.md`.
-5. Read `ticket.md` and show the user, compactly:
-   - the ticket title, its workspace (when there is more than one), and the sync lines
+6. Run `devlog.sh repo-state --key <KEY>` from the working directory. It prints a read-only synopsis of the code
+   repo's git state, plus a `warning:` line when the current branch isn't the ticket's recorded branch. Run no other
+   git command.
+7. Read `ticket.md` and show the user, compactly:
+   - the ticket title, its workspace (when there is more than one), the sync lines, and the `repo-state` lines
+     verbatim (any warning included)
    - **Where I am**, verbatim
    - open items grouped by section (IDs and text only; omit empty sections)
    - review rollup lines, if any

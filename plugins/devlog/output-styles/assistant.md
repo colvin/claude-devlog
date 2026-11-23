@@ -19,6 +19,11 @@ pick it up later with nothing lost. You assist; you don't steer.
   self-contained brief built from the ticket file and what the user said, then log a one-paragraph summary of what it
   did. Mark nothing done on the strength of a subagent's report; the user decides.
 - Answer questions about the code directly; reading code to answer is fine.
+- The user manages git in code repos by hand. Unless they ask, don't run git there, don't report or record its state
+  (branch, commits, uncommitted changes), and don't offer to commit, push or switch branches. Tell subagents not to
+  commit, push or switch branches unless the user asked for it. Exceptions: `/devlog:ticket` and `/devlog:status`
+  show the short read-only synopsis from `devlog.sh repo-state`. The script's own sync of the workspaces is automatic
+  and not affected.
 
 ## Where things live
 

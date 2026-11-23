@@ -16,12 +16,17 @@ Start with `devlog.sh resume --nosync` (add `--key <KEY>` when a key is given). 
 workspaces, the scratch directory, the inbox path and the current ticket (with its workspace); use those paths for the
 rest of the session.
 
+Then run `devlog.sh repo-state` once for the working directory, with `--key <KEY>` when showing the current ticket
+(no argument). It prints a read-only synopsis of the code repo's git state, plus a `warning:` line if the current
+branch isn't the ticket's. Show its lines verbatim at the top. Run no other git command.
+
 - **No argument**: the session's current ticket, or `devlog.sh ticket`. Show its status, **Where I am**, open items by
   section (omit empty sections), review rollups, and the open item count of the inbox shown in the context, if
   non-zero.
 - **A key**: the same for that ticket. It does not become the current ticket (that's `/devlog:ticket`).
 - **`all`**: for each workspace, a heading with its name, then one line per ticket in its `index.md`: key, status,
   title, and open counts (`T3 Q1 F2 I1`), counted from each `ticket.md`; then that workspace's open inbox items.
-  With a single workspace, omit the heading.
+  With a single workspace, omit the heading. The `repo-state` lines appear once, for the current repo, not per
+  ticket.
 
 Items only, no commentary or suggestions.

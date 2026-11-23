@@ -1,7 +1,9 @@
 # claude-devlog
 
 Personal Claude Code marketplace holding the `devlog` plugin: a development assistant that tracks ticket context
-(resume point, todos, questions, follow-ups, ideas) in a separate markdown repo, and syncs it across machines.
+(resume point, todos, questions, follow-ups, ideas) in a separate markdown repo, and syncs it across machines. It
+leaves your code repos' git alone: beyond a read-only synopsis in `/devlog:ticket` and `/devlog:status`, it doesn't
+run git there or record or report its state unless asked.
 
 **Manual: [`plugins/devlog/MANUAL.md`](plugins/devlog/MANUAL.md)**, covering setup, daily use, commands, capture rules,
 configuration, sync, internals and troubleshooting. In a session, `/devlog:help [question]` answers from it.
@@ -24,7 +26,7 @@ plugins/devlog/
   .claude-plugin/plugin.json
   output-styles/assistant.md        tracker persona and capture rules
   skills/                           ticket (alias start), import, park, checkpoint, status, capture, sync, configure, help
-  hooks/hooks.json                  SessionStart / SessionEnd
-  scripts/devlog.sh                 config, git and sync plumbing (bash 3.2+, BSD/GNU, no jq)
+  hooks/hooks.json                  SessionStart (resume) / SessionEnd (workspace sync)
+  scripts/devlog.sh                 config, workspace sync, resume, code repo synopsis (bash 3.2+, BSD/GNU, no jq)
   templates/                        ticket.md skeleton; workspace/ seed for new data repos
 ```
