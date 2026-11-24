@@ -40,9 +40,9 @@
 #                            files older than 30 days
 #   status [--session=ID] [--key KEY | KEY | all]
 #                            read-only view for /devlog:status, in final form: repo-state, then the ticket (Where I
-#                            am, open items, review rollups) and the open inbox count; or, for all, one line per
-#                            ticket with open counts (done tickets on one `Done:` line per workspace) plus open
-#                            inbox items. No KEY: the session's current ticket (see `current`), else the repo's;
+#                            am, open items, review rollups, and a Design summary when it has spec/) and the open
+#                            inbox count; or, for all, one line per ticket with open counts (done tickets on one
+#                            `Done:` line per workspace) plus open inbox items. No KEY: the session's current ticket (see `current`), else the repo's;
 #                            either, or --key KEY, is marked as the current ticket (adds repo-state's branch warning)
 #   status --paths [--session=ID]
 #                            one line: workspaces, scratch, inbox and the current ticket (the session's, else the
@@ -733,6 +733,122 @@ render_ticket() { # FILE WORKSPACE-LABEL
   ' "$1"
 }
 
+# awk functions reading a ticket's spec/ (formats: templates/workspace/README.md), shared by render_design and
+# render_index. A missing file or section counts as empty.
+#   design_open(SPECDIR): dn, ditem[1..dn] = the open design lines, in order: open qa.md entries (`- Q <time>
+#     <question>`), spec.md's Open points items (`- Open point: <text>`), open vetting.md findings (`- V2 <title>
+#     (from D5)`); dstat = spec.md's status (`draft` when the line is missing; empty without spec.md).
+#   design_last(SPECDIR): the highest D ID in decisions.md, or "".
+#   design_plan(TICKETFILE): popen, pdone = open and done planned items (Todo items ending in spec/D refs);
+#     items closed as superseded or dropped count as neither.
+DESIGN_AWK='
+function dadd(s) { ditem[++dn] = s }
+function vadd(id, title, from, st) {
+  if (id != "" && st ~ /^open([ \t]|$)/) dadd("- " id (title != "" ? " " title : "") (from != "" ? " (from " from ")" : ""))
+}
+function design_open(d,   f, l, r, t, q, inq, top, sec, inop, id, title, from, st) {
+  dn = 0; dstat = ""
+  f = d "/qa.md"; inq = 0
+  while ((getline l < f) > 0) {
+    if (l ~ /^## /) {
+      if (inq) dadd("- Q " t (q != "" ? " " q : ""))
+      inq = 0; q = ""
+      if (l ~ /[ \t](—|-)[ \t]*open[ \t]*$/) {
+        inq = 1; t = l; sub(/^##[ \t]+/, "", t); sub(/[ \t]*(—|-)[ \t]*open[ \t]*$/, "", t)
+      }
+    } else if (inq && q == "" && l ~ /^Q:/) { q = l; sub(/^Q:[ \t]*/, "", q); sub(/[ \t]+$/, "", q) }
+  }
+  close(f)
+  if (inq) dadd("- Q " t (q != "" ? " " q : ""))
+
+  f = d "/spec.md"; top = 1; sec = 0; inop = 0
+  if ((r = (getline l < f)) >= 0) dstat = "draft"
+  while (r > 0) {
+    if (l ~ /^##?[ \t]/) {
+      if (l ~ /^##[ \t]/) top = 0
+      t = tolower(l); sub(/^##?[ \t]+/, "", t); sub(/[ \t]+$/, "", t)
+      sec = (l ~ /^##[ \t]/ && t == "open points"); inop = 0
+    } else if (top && l ~ /^status:/) {
+      t = l; sub(/^status:[ \t]*/, "", t); sub(/[ \t]+$/, "", t); if (t != "") dstat = t; top = 0
+    } else if (sec && l ~ /^([-*]|[0-9]+[.)])[ \t]/) {
+      inop = 0
+      if (l !~ /^[-*][ \t]+\[[xX]\]/) {
+        t = l; sub(/^([-*]|[0-9]+[.)])[ \t]+/, "", t); sub(/^\[ \][ \t]*/, "", t); sub(/[ \t]+$/, "", t)
+        if (t != "") { dadd("- Open point: " t); inop = 1 }
+      }
+    } else if (inop && l ~ /^[ \t]+[^ \t*-]/) {
+      t = l; sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t); ditem[dn] = ditem[dn] " " t
+    } else inop = 0
+    r = (getline l < f)
+  }
+  close(f)
+
+  f = d "/vetting.md"; id = ""
+  while ((getline l < f) > 0) {
+    if (l ~ /^## /) {
+      vadd(id, title, from, st); id = title = from = st = ""
+      if (l ~ /^##[ \t]+V[0-9]+/) {
+        id = l; sub(/^##[ \t]+/, "", id); title = id; sub(/[^V0-9].*$/, "", id)
+        sub(/^V[0-9]+[ \t]*(—|-)?[ \t]*/, "", title); sub(/[ \t]+$/, "", title)
+      }
+    } else if (id != "" && from == "" && (l ~ /^(time|from):/ || l ~ /·[ \t]*from:/) && match(l, /from:[ \t]*D[0-9]+/)) {
+      from = substr(l, RSTART, RLENGTH); sub(/^from:[ \t]*/, "", from)
+    } else if (id != "" && l ~ /^[Ss]tatus:/) { st = l; sub(/^[Ss]tatus:[ \t]*/, "", st) }
+  }
+  close(f)
+  vadd(id, title, from, st)
+}
+function design_last(d,   f, l, n, max) {
+  f = d "/decisions.md"; max = 0
+  while ((getline l < f) > 0)
+    if (l ~ /^##[ \t]+D[0-9]+/) { n = l; sub(/^##[ \t]+D/, "", n); sub(/[^0-9].*$/, "", n); if (n + 0 > max) max = n + 0 }
+  close(f)
+  return max ? "D" max : ""
+}
+function pitem(s, chk,   res, refs, a, n, i, ok) {
+  res = ""
+  if (match(s, /[ \t]*→[ \t]*/)) { res = substr(s, RSTART + RLENGTH); s = substr(s, 1, RSTART - 1) }
+  sub(/[ \t]+·[ \t]+partial[ \t:].*$/, "", s); sub(/[ \t]+$/, "", s)
+  if (!match(s, /\([^()]*\)$/)) return
+  refs = substr(s, RSTART + 1, RLENGTH - 2); n = split(refs, a, ";"); ok = 0
+  for (i = 1; i <= n; i++) {
+    sub(/^[ \t]+/, "", a[i]); sub(/[ \t]+$/, "", a[i])
+    if (a[i] ~ /^spec §/ || a[i] ~ /^D[0-9]+$/) ok = 1
+  }
+  if (!ok) return
+  if (!chk) popen++
+  else if (res !~ /^(superseded by|dropped)/) pdone++
+}
+function design_plan(f,   l, t, s, sec, chk, have) {
+  popen = pdone = 0; sec = have = 0
+  while ((getline l < f) > 0) {
+    if (l ~ /^## /) { if (have) pitem(s, chk); have = 0; sec = (l ~ /^## Todo[ \t]*$/); continue }
+    if (!sec) continue
+    if (l ~ /^- \[[ xX]\] T[0-9]/) { if (have) pitem(s, chk); have = 1; chk = (l !~ /^- \[ \]/); s = l; continue }
+    if (have && l ~ /^[ \t]+[^ \t]/) { t = l; sub(/^[ \t]+/, "", t); s = s " " t; continue }
+    if (have) pitem(s, chk)
+    have = 0
+  }
+  close(f)
+  if (have) pitem(s, chk)
+}
+'
+
+# The ticket's design spec, when it has a spec/ directory: a summary line (spec status, latest decision, planned
+# items), then up to 5 open design lines (see DESIGN_AWK) and `+N more`.
+render_design() { # SPEC-DIR TICKET-FILE
+  [ -d "$1" ] || return 0
+  awk -v d="$1" -v f="$2" "$DESIGN_AWK"'
+    BEGIN {
+      design_open(d); design_plan(f); last = design_last(d)
+      line = "spec: " (dstat != "" ? dstat : "no spec.md") " · " (last != "" ? last : "no decisions")
+      if (popen + pdone) line = line " · planned " popen " open, " pdone " done"
+      print "\n### Design\n" line
+      for (i = 1; i <= dn && i <= 5; i++) print ditem[i]
+      if (dn > 5) print "+" (dn - 5) " more"
+    }' 2>/dev/null || true
+}
+
 # Open items in an inbox.md, checkbox dropped.
 inbox_items() {
   awk '/^- \[[xX]\]/ { isopen = 0; next }
@@ -741,10 +857,11 @@ inbox_items() {
     { isopen = 0 }' "$1" 2>/dev/null
 }
 
-# A workspace's index.md, one line per ticket with open counts from its ticket.md, then a `Done: KEY, KEY` line for
-# its done tickets (none: no line), then its open inbox items. One awk process per workspace, however many tickets.
+# A workspace's index.md, one line per ticket with open counts from its ticket.md (and `· design N open` when its
+# spec/ has open design lines), then a `Done: KEY, KEY` line for its done tickets (none: no line), then its open
+# inbox items. One awk process per workspace, however many tickets.
 render_index() { # DIR
-  awk -v dir="$1" '
+  awk -v dir="$1" "$DESIGN_AWK"'
     function counts(f,   l, t, q, u, i) {
       t = q = u = i = 0
       if ((getline l < f) < 0) return " · no ticket.md"
@@ -758,6 +875,7 @@ render_index() { # DIR
       l = (t ? " T" t : "") (q ? " Q" q : "") (u ? " F" u : "") (i ? " I" i : "")
       return l != "" ? " ·" l : ""
     }
+    function design(d) { design_open(d); return dn ? " · design " dn " open" : "" }
     /^- \[/ {
       key = $0; sub(/^- \[/, "", key); sub(/\].*/, "", key)
       rest = $0; sub(/^- \[[^]]*\]\([^)]*\)[ \t]*/, "", rest); sub(/^—[ \t]*/, "", rest)
@@ -765,7 +883,7 @@ render_index() { # DIR
       if (match(rest, /[ \t]*—[ \t]*/)) { st = substr(rest, 1, RSTART - 1); title = substr(rest, RSTART + RLENGTH) }
       sub(/[ \t]+$/, "", title)
       if (st ~ /^done([ \t]|$)/) { done = done (done != "" ? ", " : "") key; next }
-      print "- " key " · " st (title != "" ? " · " title : "") counts(dir "/tickets/" key "/ticket.md")
+      print "- " key " · " st (title != "" ? " · " title : "") counts(dir "/tickets/" key "/ticket.md") design(dir "/tickets/" key "/spec")
       n++
     }
     END {
@@ -860,6 +978,7 @@ cmd_status() {
     [ "$WS_MODE" = multi ] && label="$name" || label=""
     if [ -f "$file" ]; then
       render_ticket "$file" "$label" "$key"
+      render_design "$dir/tickets/$key/spec" "$file"
     else
       echo "## $key"
       echo "Not tracked yet${label:+ (workspace $label)}; /devlog:ticket starts it."

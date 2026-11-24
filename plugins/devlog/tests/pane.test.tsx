@@ -16,6 +16,13 @@ const SAMPLE = [
   '  with a continuation line',
   '- T6 Document paths',
   '',
+  '### Design',
+  'spec: accepted 2026-11-23 · D6 · planned 3 open, 1 done',
+  '- Q 2026-11-23 14:05 are intervals ever 15-minute?',
+  '- Open point: who owns the import job?',
+  '- V2 Import invalidation reaches one instance only (from D5)',
+  '+4 more',
+  '',
   'Inbox: 2 open',
 ].join('\n')
 
@@ -97,6 +104,23 @@ test('the pane draws the status on every surface', async ($, on) => {
     )
     await ui.unmount()
   }
+})
+
+test('the design section draws its lines as items, counting the ones left out', async ($, on) => {
+  const { clock } = engine(on)
+  await $.session.start(start)
+  await clock.settle()
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /^Design/ }))?.text).toBe('Design · 7')
+  expect(await ui.find({ type: 'Text', text: /^spec: accepted 2026-11-23/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Q ' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '2026-11-23 14:05 are intervals ever 15-minute?' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Open point ' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'who owns the import job?' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'V2 ' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '+4 more' })).toBeDefined()
+  await ui.unmount()
 })
 
 test("status runs the plugin's own script for the session's ticket, in the project directory", async ($, on) => {

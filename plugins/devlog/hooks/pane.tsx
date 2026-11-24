@@ -94,7 +94,9 @@ type Line =
   | { kind: 'item'; id: string; text: string }
 
 /** The status output as lines to draw: blank lines dropped, an item's
- *  continuation lines joined to it, each section heading with its item count. */
+ *  continuation lines joined to it, each section heading with its item count
+ *  (a capped list's `+N more` counted in). Design lines take `Q` (an open
+ *  question, then its time) and `Open point` as their ids. */
 export function parse(output: string): Line[] {
   const lines: Line[] = []
   let section: Extract<Line, { kind: 'section' }> | undefined
@@ -115,9 +117,13 @@ export function parse(output: string): Line[] {
       section = { kind: 'section', text: raw.slice(4), count: 0 }
       lines.push(section)
     } else if (raw.startsWith('- ')) {
-      const [, id, rest] = /^- ([A-Z]+\d+(?:\.\d+)*):?\s+(.*)$/.exec(raw) ?? []
+      const [, id, rest] =
+        /^- ([A-Z]+\d+(?:\.\d+)*|Q(?= \d{4}-\d\d-\d\d)|Open point):?\s+(.*)$/.exec(raw) ?? []
       lines.push({ kind: 'item', id: id ?? '•', text: rest ?? raw.slice(2) })
       if (section !== undefined) section.count++
+    } else if (/^\+\d+ more$/.test(raw)) {
+      lines.push({ kind: 'text', text: raw })
+      if (section !== undefined) section.count += parseInt(raw.slice(1), 10)
     } else if (/^Inbox: \d+ open$/.test(raw)) lines.push({ kind: 'note', text: raw })
     else lines.push({ kind: 'text', text: raw })
   }
