@@ -15,7 +15,7 @@ configuration, sync, internals and troubleshooting. In a session, `/devlog:help 
    "Registering the plugin".
 3. Register the workspaces: `plugins/devlog/scripts/devlog.sh workspace add <name> <path> [PREFIX...]` (manual:
    "Workspaces"). Optional: `devlog.sh config set DEVLOG_SCRATCH <path>`.
-4. Start a session, `/output-style devlog:assistant`, `/devlog:ticket`.
+4. Start a session, `/devlog:enable` (persona on for the project), `/devlog:ticket`.
 
 ## Layout
 
@@ -30,7 +30,7 @@ plugins/devlog/
   agents/implementer.md             code changes from a brief, with lint and tests; no git writes (devlog:implementer)
   agents/analyst.md                 read-only investigation and analysis (devlog:analyst)
   skills/                           ticket (alias start), import, design, ask, delegate (alias implement), review,
-                                    park, checkpoint, done, status, capture, sync, configure, help
+                                    park, checkpoint, done, status, capture, enable, disable, sync, configure, help
   hooks/hooks.json                  SessionStart: resume context from local files (no sync); names the pane module
   hooks/pane.tsx                    status pane beside the chat (hooks module; /devlog-pane toggles it)
   types/index.d.ts                  the pane module's state types

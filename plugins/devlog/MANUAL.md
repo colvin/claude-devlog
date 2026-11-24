@@ -41,8 +41,8 @@ per machine; the config file is not synced.
 ## Quick start
 
 1. Make sure the plugin is enabled (see [Configuration](#registering-the-plugin)), then start a new session.
-2. Turn on the assistant persona: `/output-style devlog:assistant`. Without it the skills still work, but captures
-   from conversation don't happen and Claude behaves like a normal coding assistant.
+2. Turn on the assistant persona: `/devlog:enable` (once per project; `/devlog:disable` turns it off). Without it the
+   skills still work, but captures from conversation don't happen and Claude behaves like a normal coding assistant.
 3. On a ticket branch (e.g. `EN-5722-normalized-profiles`), run `/devlog:ticket`. The first time, it creates the
    ticket; after that, it shows where you left off.
 4. Work. Mention todos, questions and ideas as you go (see [Capturing items](#capturing-items)).
@@ -109,6 +109,8 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 | `/devlog:done [KEY] [note]` | Finish a whole ticket, on your word only. Lists its open items and asks once (close anyway, move open follow-ups to the inbox, or cancel); then marks it `done <date>`, adds a closing line and your note to **Where I am**, logs a `done` entry and syncs. It stops being the session's current ticket. See [Finishing a ticket](#finishing-a-ticket). | Yes |
 | `/devlog:status [KEY \| all]` | Read-only view of one ticket (Where I am, open items, review rollups, open inbox count, and, when the ticket has `spec/`, a Design section: `spec: <draft \| accepted DATE> · <latest D ID or no decisions> · planned <n> open, <m> done` (the planned part only when there are planned items), then up to five lines for the open qa entries, the spec's Open points and the open vetting findings, in that order, and `+N more`), or one line per ticket with open counts (with `· design N open` when it has open design lines; done tickets collapsed into one `Done: KEY, KEY` line per workspace) plus each workspace's open inbox items, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo). `devlog.sh status` renders the view before the skill runs, and a small model relays it, so it costs no tool calls; with no argument it shows the session's current ticket as `/devlog:ticket` (or `/devlog:done`) recorded it in scratch under the session ID, else the repo's (branch or `devlog.ticket`). Session files are tiny; ones older than 30 days are pruned whenever one is written | No |
 | `/devlog-pane` | Show or hide the status pane beside the chat; a hide is remembered for new sessions. See [Status pane](#status-pane). | No |
+| `/devlog:enable` | Turn on the assistant persona for this project: sets `"outputStyle": "devlog:assistant"` in its `.claude/settings.local.json`, where `/output-style` saves it (a plugin can't run `/output-style` itself, so this edits the setting directly). Takes effect from your next message, or after `/clear` if it doesn't. | Creates or edits `.claude/settings.local.json`, keeping its other keys |
+| `/devlog:disable` | Turn the persona off for this project: removes `outputStyle` from `.claude/settings.local.json`, and warns when `.claude/settings.json` or `~/.claude/settings.json` still sets one, which then shows through. Takes effect as for enable. | Edits `.claude/settings.local.json` |
 | `/devlog:capture [KEY] <type> <text>` | Explicit capture; types `todo`/`t`, `q`, `fu`, `idea`/`i`; optional ticket key first. For sessions without the persona. | Yes |
 | `/devlog:sync` | Commit, then pull and push if possible | Commits |
 | `/devlog:configure [KEY PATH]` | Show or change locations; can move existing data | Config file; optionally moves directories |
@@ -137,7 +139,7 @@ plugin prefix.
 
 ## Capturing items
 
-Captures only happen with the assistant persona on (`/output-style devlog:assistant`). Every capture is acknowledged
+Captures only happen with the assistant persona on (`/devlog:enable`). Every capture is acknowledged
 on one line at the end of the reply, so you always see what was recorded.
 
 **Explicit**: always recorded.
@@ -669,10 +671,10 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 
 | Piece | File | Role |
 |---|---|---|
-| Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. |
+| Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. `/devlog:enable` and `/devlog:disable` switch it per project. |
 | Agents | `agents/*.md` | The architect (`architect.md`, `devlog:architect`) owns each ticket's design spec; spawned by `/devlog:design`, `/devlog:ask` and `/devlog:review`. The implementer (`implementer.md`) makes code changes, spawned by `/devlog:delegate` and `/devlog:review implement`; the analyst (`analyst.md`) investigates read-only, spawned by `/devlog:delegate`. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
-| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`). Bash 3.2+, BSD or GNU tools, no `jq`. |
+| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`), the persona switch (`output-style`). Bash 3.2+, BSD or GNU tools, no `jq`. |
 | Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. |
 | Status pane | `hooks/pane.tsx` (named under `modules` in `hooks/hooks.json`) | A hooks module that runs `devlog.sh status --session=<id>` from the plugin's own folder and draws the result in a pane; `/devlog-pane` toggles it. See [Status pane](#status-pane). |
 | Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |
@@ -711,7 +713,7 @@ still sync when its commands do.
 |---|---|
 | `/devlog:*` commands don't exist | Plugin not registered or enabled on this machine; see [Registering the plugin](#registering-the-plugin), then restart. |
 | No resume summary at session start | Hooks disabled in this repo, or the branch has no ticket key. Run `/devlog:ticket`. |
-| Mentions aren't being captured | Persona not on: `/output-style devlog:assistant`. Or the phrasing was ambiguous; use a prefix. |
+| Mentions aren't being captured | Persona not on: `/devlog:enable`, then send another message (or `/clear` if it still isn't on). Or the phrasing was ambiguous; use a prefix. |
 | Permission prompt on every capture | Add the `permissions` lines for your data and scratch paths. |
 | `[committed; ]sync skipped: no origin remote` | Expected until you add a remote. |
 | `[committed; ]sync skipped: offline` | 1.1.1.1 didn't answer (offline, or ICMP blocked). Commits are kept; next sync pushes. |

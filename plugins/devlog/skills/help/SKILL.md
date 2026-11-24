@@ -21,8 +21,8 @@ Question: `$ARGUMENTS`
 **No question given:** give a short orientation that fits well within one screen:
 
 1. One sentence on what devlog is.
-2. The quick start in one line: persona on (`/output-style devlog:assistant`), `/devlog:ticket` on a ticket branch,
-   work and capture as you go, `/devlog:park` when you stop.
+2. The quick start in one line: persona on (`/devlog:enable`; `/devlog:disable` turns it off), `/devlog:ticket` on a
+   ticket branch, work and capture as you go, `/devlog:park` when you stop.
 3. The commands, grouped under these headings, one line per command: the command with its argument form, then a few
    words on what it does. Copy the argument forms exactly from the manual's **Commands** table each time; don't
    take them from this file or from memory. Don't reproduce the table itself or its "Changes files" column.
@@ -39,7 +39,7 @@ Question: `$ARGUMENTS`
    - **Reviews:** review. Then one line on the flow: `run` (code-review, plus a spec check) or `import` (PR, file,
      pasted text) → step through findings, each with a recommendation and an Accept / Dismiss dialog → queued ones
      form a batch → `implement` has the implementer agent fix them (it never changes git state).
-   - **Setup and sync:** sync, configure, help. Then one line: syncing is manual; commands sync, hooks never do, so
+   - **Setup and sync:** enable, disable, sync, configure, help. Then one line: syncing is manual; commands sync, hooks never do, so
      sync (or park or checkpoint) before switching machines.
 4. One line pointing to manual sections by name for more: A typical day, Capturing items, The design spec, Delegating work, Reviews,
    Working across machines, Workspaces, Code repos are yours, Troubleshooting. Then the manual's path

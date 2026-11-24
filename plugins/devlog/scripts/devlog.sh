@@ -47,6 +47,10 @@
 #   status --paths [--session=ID]
 #                            one line: workspaces, scratch, inbox and the current ticket (the session's, else the
 #                            repo's)
+#   output-style enable|disable [PROJECT-DIR]
+#                            set (enable) or remove (disable) "outputStyle": "devlog:assistant" in the project's
+#                            .claude/settings.local.json (default: $CLAUDE_PROJECT_DIR, else cwd), keeping its other
+#                            keys; disable warns when .claude/settings.json or ~/.claude/settings.json still sets one
 #   hook-start               SessionStart hook: resume from local files (no sync, no network)
 #
 # Settings, highest precedence first: environment variable, config file, default.
@@ -629,6 +633,144 @@ cmd_current() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
+# Output style: /devlog:enable and /devlog:disable edit the `outputStyle` key that `/output-style` saves in the
+# project's .claude/settings.local.json (a plugin can't run /output-style itself). No jq: a small awk parser walks the
+# top-level object, so other keys, nesting and formatting are kept as they are.
+
+STYLE_NAME="devlog:assistant"
+
+# Reads a JSON file (empty or missing: no object yet). mode=get prints KEY's raw top-level value (nothing if absent);
+# mode=set prints the file with KEY set to the raw JSON value VAL (replaced in place, else added as the first member,
+# with the same spacing as the member after it); mode=del prints it with KEY's member and one adjoining comma
+# removed. Exits 3 when the file isn't a JSON object, 4 when del finds no KEY.
+JSON_AWK='
+function ws(i,   c) {
+  for (; i <= n; i++) { c = substr(s, i, 1); if (c != " " && c != "\t" && c != "\r" && c != "\n") break }
+  return i
+}
+function str(i,   c) { # i at an opening quote; returns the index after the closing quote, or 0
+  for (i++; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (c == "\\") i++
+    else if (c == "\"") return i + 1
+  }
+  return 0
+}
+function skipval(i,   c, d) { # returns the index after the value starting at i, or 0
+  c = substr(s, i, 1)
+  if (c == "\"") return str(i)
+  if (c == "{" || c == "[") {
+    for (d = 0; i <= n; ) {
+      c = substr(s, i, 1)
+      if (c == "\"") { i = str(i); if (!i) return 0; continue }
+      if (c == "{" || c == "[") d++
+      else if (c == "}" || c == "]") { d--; if (!d) return i + 1 }
+      i++
+    }
+    return 0
+  }
+  for (; i <= n; i++) { c = substr(s, i, 1); if (index(",}] \t\r\n", c)) break }
+  return i
+}
+{ s = s $0 "\n" }
+END {
+  n = length(s); i = ws(1)
+  if (i > n) {
+    if (mode == "set") printf "{\n  \"%s\": %s\n}\n", key, val
+    else if (mode == "del") exit 4
+    exit 0
+  }
+  if (substr(s, i, 1) != "{") exit 3
+  ob = i; i = ws(i + 1); first = 0; prevcomma = 0; found = 0
+  if (substr(s, i, 1) == "}") cb = i
+  else for (;;) {
+    if (substr(s, i, 1) != "\"") exit 3
+    ks = i; ke = str(i); if (!ke) exit 3
+    if (!first) first = ks
+    i = ws(ke); if (substr(s, i, 1) != ":") exit 3
+    vs = ws(i + 1); ve = skipval(vs); if (!ve || ve == vs) exit 3
+    this = (!found && substr(s, ks + 1, ke - ks - 2) == key)
+    if (this) { found = 1; fks = ks; fvs = vs; fve = ve; fprev = prevcomma }
+    i = ws(ve); c = substr(s, i, 1)
+    if (c == ",") { prevcomma = i; i = ws(i + 1); if (this) fnext = i; continue }
+    if (c == "}") { cb = i; break }
+    exit 3
+  }
+  if (mode == "get") { if (found) print substr(s, fvs, fve - fvs); exit 0 }
+  if (mode == "set") {
+    if (found) out = substr(s, 1, fvs - 1) val substr(s, fve)
+    else if (!first) out = substr(s, 1, ob) "\n  \"" key "\": " val "\n" substr(s, cb)
+    else {
+      sep = substr(s, ob + 1, first - ob - 1); if (sep == "") sep = " "
+      out = substr(s, 1, first - 1) "\"" key "\": " val "," sep substr(s, first)
+    }
+  } else {
+    if (!found) exit 4
+    if (fnext) out = substr(s, 1, fks - 1) substr(s, fnext)          # drop "key": value, and the space after it
+    else if (fprev) out = substr(s, 1, fprev - 1) substr(s, fve)     # last member: drop the comma before it
+    else out = substr(s, 1, ob) substr(s, cb)                        # only member: leave {}
+  }
+  printf "%s", out
+}
+'
+
+# json_edit MODE FILE [KEY [VALUE]]: run JSON_AWK on FILE (missing: empty).
+json_edit() {
+  local f="$2"
+  [ -f "$f" ] || f=/dev/null
+  awk -v mode="$1" -v key="${3:-outputStyle}" -v val="${4:-}" "$JSON_AWK" "$f"
+}
+
+# Replace FILE's content with the output of `json_edit MODE FILE KEY VALUE`. Written through a temp file, then copied
+# over the original (not moved), so its permissions and any symlink are kept.
+json_rewrite() {
+  local file="$2" tmp rc
+  tmp="$(dirname "$file")/.$(basename "$file").$$"
+  json_edit "$1" "$file" "${3:-outputStyle}" "${4:-}" >"$tmp"; rc=$?
+  if [ $rc -eq 0 ]; then cat "$tmp" >"$file" || rc=1; fi
+  rm -f "$tmp"
+  return $rc
+}
+
+# Always exits 0 (but for usage), since a failing command aborts a skill's injected context.
+cmd_output_style() {
+  local sub="${1:-}" dir="${2:-${CLAUDE_PROJECT_DIR:-$PWD}}" file cur f v
+  local next="takes effect from your next message (or after /clear if it doesn't)"
+  case "$sub" in
+    enable | disable) ;;
+    *) echo "usage: devlog.sh output-style enable|disable [PROJECT-DIR]" >&2; return 2 ;;
+  esac
+  if [ ! -d "$dir" ]; then echo "No project directory at $dir; nothing changed."; return 0; fi
+  file="$dir/.claude/settings.local.json"
+  if ! cur=$(json_edit get "$file"); then
+    echo "Couldn't read $file as a JSON object; left it unchanged. Edit \"outputStyle\" there by hand, or use /output-style."
+    return 0
+  fi
+  if [ "$sub" = enable ]; then
+    if [ "$cur" = "\"$STYLE_NAME\"" ]; then
+      echo "devlog persona already on: $file sets outputStyle \"$STYLE_NAME\"; nothing changed."
+    elif mkdir -p "$dir/.claude" && json_rewrite set "$file" outputStyle "\"$STYLE_NAME\""; then
+      echo "devlog persona on: outputStyle \"$STYLE_NAME\" set in $file${cur:+ (was $cur)}; $next."
+    else
+      echo "Couldn't write $file; nothing changed. Use /output-style $STYLE_NAME instead."
+    fi
+    return 0
+  fi
+  if [ -z "$cur" ]; then
+    echo "devlog persona wasn't set in $file; nothing changed."
+  elif json_rewrite del "$file" outputStyle; then
+    echo "devlog persona off: outputStyle $cur removed from $file; $next."
+  else
+    echo "Couldn't write $file; nothing changed."
+  fi
+  for f in "$dir/.claude/settings.json" "$HOME/.claude/settings.json"; do
+    v=$(json_edit get "$f" 2>/dev/null) || continue
+    [ -n "$v" ] && echo "warning: $f still sets outputStyle $v, which shows through."
+  done
+  return 0
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 # Resume and hooks
 
 cmd_hook_start() {
@@ -1016,6 +1158,7 @@ case "$cmd" in
   current) cmd_current "$@" ;;
   resume) cmd_resume "$@" ;;
   status) cmd_status "$@" ;;
+  output-style) cmd_output_style "$@" ;;
   hook-start) cmd_hook_start ;;
   *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2 ;;
 esac
