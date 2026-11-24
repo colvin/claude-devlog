@@ -7,11 +7,8 @@ model: haiku
 effort: low
 ---
 
-!`bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh status $ARGUMENTS`
+!`bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh status --session=${CLAUDE_SESSION_ID} $ARGUMENTS`
 
 Reply with the status above exactly as given: it is final. Add nothing before or after it.
 
-One exception: if no argument was given and `/devlog:ticket` made a different ticket current earlier in this
-session, run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh status --key <that KEY>` and reply with its output instead.
-
-Context for later in the session, not to show: !`bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh status --paths`
+Context for later in the session, not to show: !`bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh status --paths --session=${CLAUDE_SESSION_ID}`

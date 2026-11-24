@@ -1,5 +1,5 @@
 {
-  "description": "Inject the branch ticket's resume point at session start, from local files (no sync, no network)",
+  "description": "Inject the branch ticket's resume point at session start, from local files (no sync, no network); pane.tsx keeps the status pane beside the chat",
   "hooks": {
     "SessionStart": [
       {
@@ -12,5 +12,6 @@
         ]
       }
     ]
-  }
+  },
+  "modules": ["./pane.tsx"]
 }

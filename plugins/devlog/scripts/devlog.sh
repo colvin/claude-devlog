@@ -32,13 +32,21 @@
 #   resume [--nosync] [--key KEY] [path]
 #                            sync (unless --nosync), then print resume context for KEY (default: repo ticket); a
 #                            done ticket gets one line saying so instead
-#   status [--key KEY | KEY | all]
+#   current SESSION [KEY | none [KEY]]
+#                            the session's current ticket, kept in scratch as session-SESSION.ticket (SESSION: the
+#                            Claude Code session ID). No KEY: print it (a key, `none`, or nothing if not recorded);
+#                            KEY: record it; none: record that the session has none, with KEY only if KEY is its
+#                            current ticket (recorded, else the repo's). Writes print nothing and prune session
+#                            files older than 30 days
+#   status [--session=ID] [--key KEY | KEY | all]
 #                            read-only view for /devlog:status, in final form: repo-state, then the ticket (Where I
 #                            am, open items, review rollups) and the open inbox count; or, for all, one line per
 #                            ticket with open counts (done tickets on one `Done:` line per workspace) plus open
-#                            inbox items. No KEY: the repo's ticket; --key KEY marks KEY as the current ticket (adds
-#                            repo-state's branch warning)
-#   status --paths           one line: workspaces, scratch, inbox and the repo's ticket
+#                            inbox items. No KEY: the session's current ticket (see `current`), else the repo's;
+#                            either, or --key KEY, is marked as the current ticket (adds repo-state's branch warning)
+#   status --paths [--session=ID]
+#                            one line: workspaces, scratch, inbox and the current ticket (the session's, else the
+#                            repo's)
 #   hook-start               SessionStart hook: resume from local files (no sync, no network)
 #
 # Settings, highest precedence first: environment variable, config file, default.
@@ -580,6 +588,47 @@ cmd_scratch() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
+# The session's current ticket: one small file per session in scratch, holding a ticket key or `none`.
+
+valid_session() { printf '%s\n' "$1" | grep -qxE '[A-Za-z0-9_-]{16,128}'; }
+
+session_file() { echo "$SCRATCH/session-$1.ticket"; }
+
+# The ticket recorded for a session: a key or `none`; nothing if none is recorded or the session ID is invalid.
+session_ticket() {
+  local v
+  valid_session "${1:-}" || return 0
+  v=$(head -n 1 "$(session_file "$1")" 2>/dev/null | tr -d '[:space:]')
+  if [ "$v" = none ]; then echo none
+  elif printf '%s\n' "$v" | grep -qxE "$KEY_RE"; then upper "$v"; echo
+  fi
+  return 0
+}
+
+cmd_current() {
+  local sid="${1:-}" val="${2:-}" only="${3:-}" f cur
+  if ! valid_session "$sid"; then
+    echo "usage: devlog.sh current SESSION [KEY | none [KEY]] (SESSION: the session ID, got '$sid')" >&2; return 2
+  fi
+  if [ -z "$val" ]; then session_ticket "$sid"; return 0; fi
+  if [ "$val" != none ]; then
+    printf '%s\n' "$val" | grep -qxE "$KEY_RE" || { echo "invalid ticket key: $val" >&2; return 2; }
+    val=$(upper "$val")
+  elif [ -n "$only" ]; then
+    cur=$(session_ticket "$sid")
+    [ -n "$cur" ] || cur=$(ticket_from_path "$PWD")
+    [ "$cur" = "$(upper "$only")" ] || return 0
+  fi
+  mkdir -p "$SCRATCH" || return 1
+  f=$(session_file "$sid")
+  if ! { printf '%s\n' "$val" >"$f.$$" && mv "$f.$$" "$f"; }; then
+    rm -f "$f.$$"; echo "could not write $f" >&2; return 1
+  fi
+  find "$SCRATCH" -maxdepth 1 -type f -name 'session-*.ticket' -mtime +30 -exec rm -f {} + 2>/dev/null
+  return 0
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 # Resume and hooks
 
 cmd_hook_start() {
@@ -737,9 +786,10 @@ render_index() { # DIR
 # Repo-state lines as separate markdown paragraphs.
 status_repo() { cmd_repo_state "$@" | awk 'NR > 1 { print "" } { print }'; }
 
-# One line for later use in the session (not shown): workspaces, scratch, inbox and the current ticket.
-status_paths() {
-  local name p def line="" key
+# One line for later use in the session (not shown): workspaces, scratch, inbox and the current ticket (the
+# session's, else the repo's).
+status_paths() { # [SESSION]
+  local name p def line="" key from=session
   def=$(ws_default)
   for name in $(ws_names); do
     p=$(ws_prefixes "$name")
@@ -748,16 +798,18 @@ status_paths() {
     fi
   done
   [ "$WS_MODE" = multi ] && line="workspaces: $line"
-  key=$(ticket_from_path "$PWD")
-  echo "$line; scratch $SCRATCH; inbox $(ws_dir "$(ws_for_path "$PWD")")/inbox.md; current ticket (repo): ${key:-none}"
+  key=$(session_ticket "${1:-}")
+  [ -n "$key" ] || { key=$(ticket_from_path "$PWD"); from=repo; }
+  echo "$line; scratch $SCRATCH; inbox $(ws_dir "$(ws_for_path "$PWD")")/inbox.md; current ticket ($from): ${key:-none}"
 }
 
 cmd_status() {
-  local arg="" key="" current="" name file label dir n any=""
+  local arg="" key="" current="" name file label dir n any="" session="" paths="" rec=""
   WS_MODE=$(ws_mode)
   while [ $# -gt 0 ]; do
     case "$1" in
-      --paths) status_paths; return 0 ;;
+      --paths) paths=1 ;;
+      --session=*) session="${1#--session=}" ;; # one word, so an empty ID can't swallow the next argument
       --key) shift; key=$(upper "${1:-}"); current=1 ;;
       [aA][lL][lL]) arg=all ;;
       *) if printf '%s\n' "$1" | grep -qxE "$KEY_RE"; then key=$(upper "$1")
@@ -765,6 +817,7 @@ cmd_status() {
     esac
     shift
   done
+  if [ -n "$paths" ]; then status_paths "$session"; return 0; fi
   for name in $(ws_names); do [ -d "$(ws_dir "$name")/.git" ] && any=1; done
   if [ -z "$any" ]; then
     echo "No devlog repo found ($(for n in $(ws_names); do ws_dir "$n"; done | tr '\n' ' ')); see devlog.sh config."
@@ -781,8 +834,20 @@ cmd_status() {
     return 0
   fi
 
-  if [ -z "$key" ]; then key=$(ticket_from_path "$PWD"); current=1; fi
   if [ -z "$key" ]; then
+    rec=$(session_ticket "$session")
+    case "$rec" in
+      none) ;;
+      "") key=$(ticket_from_path "$PWD") ;;
+      *) key="$rec" ;;
+    esac
+    current=1
+  fi
+  if [ "$rec" = none ]; then
+    status_repo
+    echo
+    echo "No current ticket this session; /devlog:ticket makes one current."
+  elif [ -z "$key" ]; then
     status_repo
     echo
     echo "No current ticket: no ticket key in the branch or devlog.ticket git config."
@@ -829,6 +894,7 @@ case "$cmd" in
   commit) cmd_commit "${1:-}" ;;
   sync) cmd_sync "${1:-}" ;;
   repo-state) cmd_repo_state "$@" ;;
+  current) cmd_current "$@" ;;
   resume) cmd_resume "$@" ;;
   status) cmd_status "$@" ;;
   hook-start) cmd_hook_start ;;

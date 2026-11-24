@@ -31,7 +31,10 @@ plugins/devlog/
   agents/analyst.md                 read-only investigation and analysis (devlog:analyst)
   skills/                           ticket (alias start), import, design, ask, delegate (alias implement), review,
                                     park, checkpoint, done, status, capture, sync, configure, help
-  hooks/hooks.json                  SessionStart: resume context from local files (no sync)
+  hooks/hooks.json                  SessionStart: resume context from local files (no sync); names the pane module
+  hooks/pane.tsx                    status pane beside the chat (hooks module; /devlog-pane toggles it)
+  types/index.d.ts                  the pane module's state types
+  tests/pane.test.tsx               the pane module's tests (claude plugin test plugins/devlog)
   scripts/devlog.sh                 config, workspace sync, resume, code repo synopsis (bash 3.2+, BSD/GNU, no jq)
   templates/                        ticket.md skeleton; workspace/ seed for new data repos
 ```

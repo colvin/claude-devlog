@@ -49,6 +49,8 @@ ticket looks.
      note, in their words>`, or `Done <YYYY-MM-DD>.` with no note. Keep the HTML comment line.
    - Append a `done` entry to `log.md`: `## <YYYY-MM-DD HH:MM> — done`, then one line each, only those that apply:
      the user's note; `open: <IDs left open>`; `moved: F<a> → N<x>, F<b> → N<y>`.
+   - Run `devlog.sh current ${CLAUDE_SESSION_ID} none <KEY>`. If `<KEY>` is this session's current ticket, it
+     records that the session has none, for `/devlog:status`; otherwise it changes nothing. It prints nothing.
 6. Run `devlog.sh sync "<KEY>: done"` and show its status lines.
 
 Reply with `<KEY> done <YYYY-MM-DD>.`, a `moved:` line if follow-ups moved, the sync lines, and then: `<KEY> is no

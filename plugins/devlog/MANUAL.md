@@ -96,7 +96,7 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 
 | Command | Does | Changes files |
 |---|---|---|
-| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket. On a done ticket, shows it and asks whether to reopen it; if not, it doesn't become current. | Creates the ticket on first use; sets `active`; fills in an empty `branch:`; reopening logs a `note` entry |
+| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket, recorded in scratch under the session ID (`session-<id>.ticket`) so `/devlog:status` shows it. On a done ticket, shows it and asks whether to reopen it; if not, it doesn't become current. | Creates the ticket on first use; sets `active`; fills in an empty `branch:`; reopening logs a `note` entry |
 | `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
 | `/devlog:design [KEY] [path \| sync [scope] \| accept \| plan \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, compare the spec with the code (`sync`, optionally limited to a section or topic) and record the divergences you keep, mark the spec accepted (`accept`), turn it into implementation tasks in Todo (`plan`), or (no argument) show its outline, status, latest decisions, open questions, open findings and planned item counts. After every design change, proposes matching changes to the planned tasks. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); planned Todo items are written only when you accept them in the dialog; logs `spec` / `decision` / `plan` entries; syncs after seeding, merging or planning |
@@ -107,7 +107,8 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 | `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
 | `/devlog:done [KEY] [note]` | Finish a whole ticket, on your word only. Lists its open items and asks once (close anyway, move open follow-ups to the inbox, or cancel); then marks it `done <date>`, adds a closing line and your note to **Where I am**, logs a `done` entry and syncs. It stops being the session's current ticket. See [Finishing a ticket](#finishing-a-ticket). | Yes |
-| `/devlog:status [KEY \| all]` | Read-only view of one ticket (Where I am, open items, review rollups, open inbox count), or one line per ticket with open counts (done tickets collapsed into one `Done: KEY, KEY` line per workspace) plus each workspace's open inbox items, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo). `devlog.sh status` renders the view before the skill runs, and a small model relays it, so it costs no tool calls; it shows the repo's ticket, or the one `/devlog:ticket` made current this session | No |
+| `/devlog:status [KEY \| all]` | Read-only view of one ticket (Where I am, open items, review rollups, open inbox count), or one line per ticket with open counts (done tickets collapsed into one `Done: KEY, KEY` line per workspace) plus each workspace's open inbox items, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo). `devlog.sh status` renders the view before the skill runs, and a small model relays it, so it costs no tool calls; with no argument it shows the session's current ticket as `/devlog:ticket` (or `/devlog:done`) recorded it in scratch under the session ID, else the repo's (branch or `devlog.ticket`). Session files are tiny; ones older than 30 days are pruned whenever one is written | No |
+| `/devlog-pane` | Show or hide the status pane beside the chat; a hide is remembered for new sessions. See [Status pane](#status-pane). | No |
 | `/devlog:capture [KEY] <type> <text>` | Explicit capture; types `todo`/`t`, `q`, `fu`, `idea`/`i`; optional ticket key first. For sessions without the persona. | Yes |
 | `/devlog:sync` | Commit, then pull and push if possible | Commits |
 | `/devlog:configure [KEY PATH]` | Show or change locations; can move existing data | Config file; optionally moves directories |
@@ -115,6 +116,22 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 
 The script behind them, `<plugin>/scripts/devlog.sh`, also runs on its own from a terminal; `devlog.sh` with no
 arguments prints its usage.
+
+### Status pane
+
+A pane beside the chat shows the `/devlog:status` view for the session's current ticket (the same `devlog.sh status`
+text, under the code repo synopsis for the project directory the session started in) and keeps it current, at no
+cost in tokens or tool calls. It refreshes at session start, after tool calls that could write and after skills
+(throttled to about once a second, so a burst of calls runs the script once), after a `/devlog:*` command, when a
+turn ends, when it is drawn with a view older than 5 seconds, and when you show it. It only reads.
+
+- `/devlog-pane` hides or shows it. A hide (or closing the pane with its close mark) is remembered, so new sessions
+  don't open it until you run `/devlog-pane` again.
+- Opened unasked at session start, it is placed only on a terminal of 144 columns or more (110 once you've opened it
+  yourself); `/devlog-pane` places it at any width.
+
+The toggle is `/devlog-pane`, not `/devlog:pane`: commands a plugin registers from its hooks module can't carry the
+plugin prefix.
 
 ## Capturing items
 
@@ -655,6 +672,7 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
 | Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`). Bash 3.2+, BSD or GNU tools, no `jq`. |
 | Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. |
+| Status pane | `hooks/pane.tsx` (named under `modules` in `hooks/hooks.json`) | A hooks module that runs `devlog.sh status --session=<id>` from the plugin's own folder and draws the result in a pane; `/devlog-pane` toggles it. See [Status pane](#status-pane). |
 | Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |
 
 **Current ticket**: the key at the start of the branch name (`EN-5722-…` → `EN-5722`), else the repo's
@@ -665,7 +683,7 @@ picked another for the session.
 needs judgment (writing the resume point, recognising captures, choosing the item type). Ticket edits are ordinary
 file edits by Claude, which is why the permission rules above matter.
 
-**Hooks are optional.** The only hook prints the resume summary at session start; it doesn't sync. `/devlog:ticket`
+**Hooks are optional.** The only command hook prints the resume summary at session start; it doesn't sync. `/devlog:ticket`
 does the start-of-session sync and resume; `/devlog:park` (or `/devlog:checkpoint`, mid-ticket) does the commit and
 push. Where hooks are disabled (`"disableAllHooks": true`, as in some repos' `.claude/settings.local.json`), use those
 commands and nothing is lost except the automatic resume summary.

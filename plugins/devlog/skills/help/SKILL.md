@@ -27,7 +27,8 @@ Question: `$ARGUMENTS`
    words on what it does. Copy the argument forms exactly from the manual's **Commands** table each time; don't
    take them from this file or from memory. Don't reproduce the table itself or its "Changes files" column.
    - **Tracking:** ticket (with `/devlog:start` as its alias on the same line), status, capture, park, checkpoint,
-     done, import.
+     done, import. Then one line: `/devlog-pane` shows or hides the status pane beside the chat, kept current as
+     you work.
    - **Design:** design, ask. Then one line: the architect agent owns the ticket's `spec/`; it proposes, you decide;
      the spec is a plan, not a rule, so divergences you keep are recorded as decisions and vetted for knock-on
      effects. Then one line: `plan` turns the accepted spec into Todo tasks you accept in a dialog, and every later

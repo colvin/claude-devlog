@@ -26,7 +26,9 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
    - Add `- [<KEY>](tickets/<KEY>/ticket.md) — active — <title>` to that workspace's `index.md` (the directory
      above `tickets/`).
 5. If it's tracked with status `parked`, set `status: active` in `ticket.md` and in its line in that workspace's
-   `index.md`. If its status is `done …`, change nothing yet; see step 8.
+   `index.md`. If its status is `done …`, change nothing yet; see step 8. Otherwise (new, active, or parked and now
+   active), run `devlog.sh current ${CLAUDE_SESSION_ID} <KEY>`: it records the key as this session's current ticket,
+   which `/devlog:status` reads, and prints nothing.
 6. Run `devlog.sh repo-state --key <KEY>` from the working directory. It prints a read-only synopsis of the code
    repo's git state, plus a `warning:` line when the current branch isn't the ticket's recorded branch. Show it; don't
    write it to any file.
@@ -42,11 +44,11 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
    first if it's deferred). One question, single choice, no preview fields: question `<KEY> is done (<date>). Reopen
    it?`, header `Reopen`, options **Reopen** (`Set it active and make it the current ticket`) and **Just show it**
    (`Leave it done; it doesn't become the current ticket`).
-   - **Reopen**: set `status: active` in `ticket.md` and in its line in that workspace's `index.md`, and append a
-     `note` entry to `log.md`: `## <YYYY-MM-DD HH:MM> — note`, then `reopened`. Reply `→ <KEY> reopened`; it is now
-     the current ticket.
-   - **Just show it**, or the dialog closed: change nothing. It is not the current ticket; the session's current
-     ticket stays as it was.
+   - **Reopen**: set `status: active` in `ticket.md` and in its line in that workspace's `index.md`, append a
+     `note` entry to `log.md`: `## <YYYY-MM-DD HH:MM> — note`, then `reopened`, and run
+     `devlog.sh current ${CLAUDE_SESSION_ID} <KEY>`. Reply `→ <KEY> reopened`; it is now the current ticket.
+   - **Just show it**, or the dialog closed: change nothing, and don't run `devlog.sh current`. It is not the current
+     ticket; the session's current ticket stays as it was.
    - **Other**, a question: answer it, then show the dialog again. Anything else: read it as plain words.
 
 Don't add commentary, suggest what to do next, or summarise the items beyond listing them.
