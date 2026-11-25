@@ -210,6 +210,11 @@ problem: Every non-2xx response is retried, including 400 and 404, so a bad requ
 fix: Stop on 4xx other than 429.
 status: implemented (unverified) 2026-11-23 15:10: stop on 4xx except 429 in retry.ts · lint pass · tests pass (14)
 
+### R1.3 — Quote total rounded per line, not per quote
+where: src/quote/total.ts:22 · severity: minor · source: code-review
+problem: Each line is rounded to cents before summing, so a quote's total can differ by a cent from rounding the sum.
+status: dismissed by architect: settled by D4 — D4 rounds each line to cents so quote totals match the invoices
+
 ### R1.5 — Profiles cached in Redis, spec says in-process
 where: src/cache/profile.ts:12 · source: architect · spec: diverges (spec §Design > Caching; D5)
 problem: The change adds a Redis client for profiles; D5 records the in-process cache as the intended design.
@@ -223,7 +228,11 @@ status: open
   decision`, with references). **problem:** is the source's own words; **fix:** appears when the source suggests one.
 - **status:** is the only line that changes: `open`, `queued[: <the user's instructions>]`, `implemented
   (unverified) <time>: <note> · lint <result> · tests <result>`, `fixed[: <note>]` (only on the user's word), `won't
-  fix: <reason>`, `deferred → F4`, `dismissed: <reason>`.
+  fix: <reason>`, `deferred → F4`, `dismissed: <reason>`, or `dismissed by architect: settled by D4 — <reason>`.
+- On a run for a ticket with a spec, the architect also vets the code-review findings against the current decisions
+  and dismisses only those a `D` entry explicitly settles, as `dismissed by architect`. They stay in the file and the
+  counts but aren't stepped through; reopening one (`reopen R1.3`) sets it back to `open`. Imported findings aren't
+  vetted.
 
 A deferred finding becomes a follow-up in `ticket.md` that names it: `- [ ] F4 R1.3: <title> (<where>)`.
 
@@ -234,7 +243,8 @@ left out:
 - R1 code-review of current diff (2026-11-23): 9 findings · 3 open · 2 queued · 1 implemented · 2 fixed · 1 won't fix → reviews/R1-2026-11-23-diff.md
 ```
 
-The kind is `code-review`, `code-review + spec` or `import`. In `log.md`, a `review` entry records a review run or
+The kind is `code-review`, `code-review + spec` or `import`; the counts end with `dismissed` and `dismissed by
+architect`. In `log.md`, a `review` entry records a review run or
 imported, and a `delegated` entry records a batch implemented.
 
 ## Deleting entries

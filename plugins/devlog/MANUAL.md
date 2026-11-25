@@ -444,6 +444,15 @@ with no recorded decision. Both sets of findings go into one checklist; spec fin
 `--fix` and `--comment` aren't passed on: fixing goes through the batch, and nothing is posted. The architect records
 nothing from a review; keeping a divergence it points out is a decision you make (below).
 
+**Findings a decision already settles.** Code-review sees only the change, not the spec, so it may flag something
+you already decided on purpose. On a run with a spec, once code-review is done, the architect vets its findings
+against the current decisions. A finding a `D` entry explicitly settles (it objects to the very choice the decision
+made, or to a consequence the decision accepts) is still recorded, but with the status `dismissed by architect:
+settled by D4 — <reason>`, and isn't stepped through. Anything arguable stays open for you. The run's summary lists
+them (`Dismissed by architect: 2 (R1.3 by D4, R1.6 by D2)`) and the rollup line counts them (`2 dismissed by
+architect`), so you can look; `reopen R1.3` puts one back in the step-through, and any decision you give it by ID
+replaces the architect's. Imported reviews aren't vetted.
+
 **Importing a review.** `/devlog:review import 42` (or a PR URL) reads the PR's review comments with read-only `gh`:
 one finding per inline thread or review comment that raises something, with the reviewer and the location. A file
 path (saved `/code-review` output, a reviewer's notes) or pasted text works the same way. The source is never
@@ -470,7 +479,7 @@ a dialog:
 | "defer", "R1.3 defer" | a follow-up `F` item naming R1.3 is added to the ticket; status `deferred → F4` |
 | "dismiss, not reachable" | `dismissed: not reachable` |
 | "R1.2 fixed" | `fixed` (only ever on your word) |
-| "reopen R1.3", "unqueue R1.4" | back to `open` |
+| "reopen R1.3", "unqueue R1.4" | back to `open` (also for a finding dismissed by the architect) |
 | "delete R1.4, pasted twice", "delete R2" | the finding (or the whole review) is deleted and a `note` logged; only on your word |
 
 Without an ID, a decision applies to the finding just shown, and the next one follows. Findings aren't ticket items

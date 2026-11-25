@@ -1,6 +1,6 @@
 ---
 name: review
-description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss); implement the queued batch through devlog's implementer agent on the user's word. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, or gives a decision on a finding by its ID (R1.3).
+description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss); implement the queued batch through devlog's implementer agent on the user's word. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, or gives a decision on a finding by its ID (R1.3).
 argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | next [Rn] | status [Rn] | implement [Rn] | Rn.m <decision>]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api --method GET:*), Read, Glob, Grep, Edit, Write, Skill, Agent, SendMessage, AskUserQuestion
 ---
@@ -61,6 +61,12 @@ timeout. A quote for a deleted account hangs.
 fix: Stop on 4xx other than 429.
 status: open
 
+### R1.3 — Quote total rounded per line, not per quote
+where: src/quote/total.ts:22 · severity: minor · source: code-review
+problem: Each line is rounded to cents before summing, so a quote's total can differ by a cent from rounding the
+sum.
+status: dismissed by architect: settled by D4 — D4 rounds each line to cents so quote totals match the invoices
+
 ### R1.5 — Profiles cached in Redis, spec says in-process
 where: src/cache/profile.ts:12 · source: architect · spec: diverges (spec §Design > Caching; D5)
 problem: The change adds a Redis client for profiles; D5 records the in-process cache as the intended design.
@@ -91,8 +97,10 @@ status: open
 | `won't fix: <reason>` | real, but staying as it is |
 | `deferred → F4` | promoted to follow-up F4 in `ticket.md` |
 | `dismissed: <reason>` | not a real issue |
+| `dismissed by architect: settled by D4 — <reason>` | a current decision explicitly settles it ([run](#run) step 5); not stepped through, and the user can reopen it |
 
-A reason the user didn't give is written `no reason given`.
+A reason the user didn't give is written `no reason given`. `dismissed by architect` is the only status set
+neither on the user's word nor from a batch report; it is always written as the architect's, never as `dismissed:`.
 
 **Rollup line** in `ticket.md` under `## Reviews`, one per review, rewritten on every change to the review:
 
@@ -101,7 +109,8 @@ A reason the user didn't give is written `no reason given`.
 ```
 
 Kind is `code-review` (with the spec checked too: `code-review + spec`) or `import`. Counts in this order: findings,
-open, queued, implemented, fixed, won't fix, deferred, dismissed; omit zero counts except `open`.
+open, queued, implemented, fixed, won't fix, deferred, dismissed, dismissed by architect (`2 dismissed by
+architect`); omit zero counts except `open`.
 
 ## run
 
@@ -137,10 +146,26 @@ suggest importing its output once it's in. Use `max` only when the user typed it
    ones, with `source: architect` and `spec: <its kind> (<its refs>)`. `Nothing against the spec` adds none. The
    architect writes nothing for a review: no divergence, vetting or qa entry. If it says it wrote something, tell the
    user.
-5. **Write** the review file (Batch `queued: none`), add the rollup line under `## Reviews` in `ticket.md`, append to
+5. **Vet against the decisions**, when the spec was checked, code-review gave at least one finding, and
+   `<ticket dir>/spec/decisions.md` has a `D` entry. Code-review findings are numbered first (`R<n>.1` up), so their
+   IDs are known now. Write them to `<scratch>/review-<KEY>-R<n>-findings.md`, each as its heading and its `where:`,
+   `problem:` and `fix:` lines exactly as they'll go in the review file (not the spec findings). Send the architect
+   `Review vetting: check the code-review findings in <path> against the current decisions. Write nothing.` and wait
+   for its reply.
+   - Each item it lists (`R1.3 · settled by D4: <reason>`) sets that finding's status to `dismissed by architect:
+     settled by D4 — <reason>`, its words as given. Every other finding is `open`. `Nothing settled by a decision`
+     dismisses none.
+   - An item naming no finding from the file, or no `D` entry, is applied to nothing; list it in step 7 as `Not
+     applied: <the item>`.
+   - Never dismiss a finding yourself here, add to the architect's list or drop from it: it judges, you record. The
+     findings it dismisses stay in the file, counted, and the user can reopen any of them.
+6. **Write** the review file (Batch `queued: none`), add the rollup line under `## Reviews` in `ticket.md`, append to
    `log.md` `## <YYYY-MM-DD HH:MM> — review`, then `R<n> code-review (<level>) of <target>: <N> findings (<k> from
-   the spec check) → reviews/<file>`, and run `devlog.sh sync "<KEY>: review R<n>"`.
-6. **Show**: the rollup line, one line per finding (`R1.2 · important · src/x.ts:41 · <title>`), the sync lines, then
+   the spec check; <d> dismissed by architect: <IDs>) → reviews/<file>` (omit a zero part, and the parentheses when
+   both are), and run `devlog.sh sync "<KEY>: review R<n>"`.
+7. **Show**: the rollup line, one line per finding (`R1.2 · important · src/x.ts:41 · <title>`, with ` · dismissed by
+   architect (D4)` added on those), then, when any were, one line `Dismissed by architect: <d> (R1.3 by D4, R1.6 by
+   D2) — not stepped through; "reopen R1.3" to decide one yourself.`, any `Not applied:` lines, the sync lines, then
    the first open finding as in [next](#next).
 
 ## import
@@ -160,16 +185,17 @@ suggest importing its output once it's in. Use `max` only when the user typed it
 - **Otherwise**, the rest of the argument (or the text the user pasted with the request) is pasted text, read like
   a file.
 
-Then as run steps 5 and 6, with `source: import (…)`, kind `import` in the rollup line (`- R2 import of PR #42
+Then as run steps 6 and 7, with `source: import (…)`, kind `import` in the rollup line (`- R2 import of PR #42
 (2026-11-24): …`), and the log line `R<n> import of <source>: <N> findings → reviews/<file>`. No spec check on
-import. Anything you couldn't tell was a finding or not: list it after the findings as **Not captured**, a few words
-each.
+import, and no vetting against the decisions: every imported finding starts `open`. Anything you couldn't tell was a
+finding or not: list it after the findings as **Not captured**, a few words each.
 
 ## next
 
 Step through the open findings of the current review (or of the review named), lowest-numbered `open` first: present
-one, ask with a dialog, apply the answer, then go on to the next. No open findings left: say so and show the batch
-line and the rollup line.
+one, ask with a dialog, apply the answer, then go on to the next. Findings `dismissed by architect` aren't open, so
+they're never stepped through unless the user reopens one. No open findings left: say so and show the batch line and
+the rollup line.
 
 **1. Presentation**, as normal reply text, never inside the dialog. Before writing it, read the code at the location
 and its callers (and, for a spec finding, the spec section and decision it cites), so the context and the
@@ -242,7 +268,9 @@ showed last. For each:
 - **dismiss** (reason): `dismissed: <reason>`.
 - **fixed**, only on the user's explicit word for named findings ("R1.2 fixed", "R1.2 and R1.4 are fixed", "all
   implemented in R1 fixed"): `fixed[: <note>]`. A subagent's report never marks anything fixed.
-- **reopen** / **unqueue**: back to `open`.
+- **reopen** / **unqueue**: back to `open`. Reopening a finding `dismissed by architect` puts it in the step-through
+  like any open one. Any other decision on it by ID (dismiss, won't fix, queue, …) simply replaces the architect's
+  status with the user's.
 - **delete**, only on the user's explicit word naming it ("delete R1.4, it was pasted twice", "delete R2"): remove
   the finding (its heading through the line before the next) or the whole review (its file and its rollup line),
   never on your own or to tidy up. If an `F` item names the finding, or a deleted review's findings, report it and
