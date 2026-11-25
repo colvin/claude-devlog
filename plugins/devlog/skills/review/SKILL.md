@@ -37,10 +37,10 @@ and import).
 
 ## The review file
 
-`reviews/R<n>-<YYYY-MM-DD>-<slug>.md`. `<n>` is one more than the highest `R` number among the files in `reviews/`
-and the rollup lines in `ticket.md`; never reused. `<slug>`: `diff` for the current diff, `pr-<number>`, the branch
-or file name in lowercase with runs of other characters turned into `-` (at most 40 characters), or `pasted`. You
-write these files yourself (never a subagent).
+`reviews/R<n>-<YYYY-MM-DD>-<slug>.md`. `<n>` is one more than the highest `R` number among the files in `reviews/`,
+the rollup lines in `ticket.md` and `deleted R…` lines in `log.md`; never reused. `<slug>`: `diff` for the current
+diff, `pr-<number>`, the branch or file name in lowercase with runs of other characters turned into `-` (at most 40
+characters), or `pasted`. You write these files yourself (never a subagent).
 
 ```
 # R1 — code-review of current diff
@@ -243,6 +243,12 @@ showed last. For each:
 - **fixed**, only on the user's explicit word for named findings ("R1.2 fixed", "R1.2 and R1.4 are fixed", "all
   implemented in R1 fixed"): `fixed[: <note>]`. A subagent's report never marks anything fixed.
 - **reopen** / **unqueue**: back to `open`.
+- **delete**, only on the user's explicit word naming it ("delete R1.4, it was pasted twice", "delete R2"): remove
+  the finding (its heading through the line before the next) or the whole review (its file and its rollup line),
+  never on your own or to tidy up. If an `F` item names the finding, or a deleted review's findings, report it and
+  ask before deleting; never edit or drop it unasked. Then append a `note` entry to `log.md`, `deleted R1.4
+  (reviews/<file>): <title>` or `deleted R2 (reviews/<file>): <its heading>`, so the IDs stay counted. Acknowledge
+  `→ R1.4 deleted`.
 - On a spec finding, keeping the code as it is ("R1.5: keep Redis, two instances need a shared cache", or accepting
   a recommendation to keep the code) is a divergence decision: follow "When the user decides" in the `devlog:design`
   skill, then set `won't fix: divergence recorded as D<n>`. That includes its re-plan check: when the ticket has
@@ -250,8 +256,8 @@ showed last. For each:
 
 Then update the Batch block (when the batch changed) and the rollup line. Acknowledge with one line, `→ R1.3 won't
 fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`. If the decision was about the finding `next` just showed, present the
-next open finding as in [next](#next), with its dialog. Decisions get no log entry and no sync. If a word doesn't
-clearly say which decision or which finding, ask; record nothing until it's clear.
+next open finding as in [next](#next), with its dialog. Decisions get no log entry (a delete gets its `note`) and no
+sync. If a word doesn't clearly say which decision or which finding, ask; record nothing until it's clear.
 
 ## implement
 

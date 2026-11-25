@@ -29,6 +29,9 @@ want one. If the user then decides an open point, or keeps an unrecorded diverge
 the code does, because …"), that's a decision: follow "When the user decides" in the `devlog:design` skill. The ask
 itself never records a divergence.
 
+If the user says to delete the entry the question wrote (asked by mistake, a wrong ID in it: "delete that qa
+entry"), or another spec entry, follow "Deleting an entry" in the `devlog:design` skill. Never delete one otherwise.
+
 ## Reaching the architect
 
 One architect per ticket per session, reused, shared with `/devlog:design`:

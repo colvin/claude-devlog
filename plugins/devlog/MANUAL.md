@@ -99,7 +99,7 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 | `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket, recorded in scratch under the session ID (`session-<id>.ticket`) so `/devlog:status` shows it. On a done ticket, shows it and asks whether to reopen it; if not, it doesn't become current. | Creates the ticket on first use; sets `active`; fills in an empty `branch:`; reopening logs a `note` entry |
 | `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
-| `/devlog:design [KEY] [path \| sync [scope] \| accept \| plan \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, compare the spec with the code (`sync`, optionally limited to a section or topic) and record the divergences you keep, mark the spec accepted (`accept`), turn it into implementation tasks in Todo (`plan`), or (no argument) show its outline, status, latest decisions, open questions, open findings and planned item counts. After every design change, proposes matching changes to the planned tasks. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); planned Todo items are written only when you accept them in the dialog; logs `spec` / `decision` / `plan` entries; syncs after seeding, merging or planning |
+| `/devlog:design [KEY] [path \| sync [scope] \| accept \| plan \| delete <entry> \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, compare the spec with the code (`sync`, optionally limited to a section or topic) and record the divergences you keep, mark the spec accepted (`accept`), turn it into implementation tasks in Todo (`plan`), delete a mistaken `D`, `V` or qa entry on your word (`delete`), or (no argument) show its outline, status, latest decisions, open questions, open findings and planned item counts. After every design change, proposes matching changes to the planned tasks. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); planned Todo items are written only when you accept them in the dialog; logs `spec` / `decision` / `plan` entries (a delete, a `note`); syncs after seeding, merging or planning |
 | `/devlog:ask [KEY] <question>` | Ask the architect about the ticket's design; it answers from the spec, the decisions and the code | Appends to `spec/qa.md` |
 | `/devlog:review [KEY] [run [target] [level] \| import <source> \| next \| status [Rn] \| implement \| Rn.m <decision>]` | Track a code review as a checklist: run code-review (and the architect's spec check) or import a PR's comments, a file or pasted text; step through the findings and decide each; implement the queued batch through the implementer agent. No argument: step through the open findings, each with a recommended resolution and an Accept / Dismiss dialog. See [Reviews](#reviews). | Writes `reviews/R<n>-….md` and the rollup line in `ticket.md`; defer adds an `F` item; logs `review` / `delegated` entries; syncs after run and import. The batch agent edits code, never git state |
 | `/devlog:delegate [KEY] [implement \| analyze] <request \| Tn …>` | Hand code work to the implementer agent or an investigation to the analyst, with a brief built from the ticket files (named Todo items, Where I am, and the spec sections and decisions the items cite, quoted). Shows the agent's report, checks off items it verifiably finished, and passes spec conflicts to you. See [Delegating work](#delegating-work). | Saves the brief in scratch; logs a `delegated` entry; checks off done items (a partial one gets a note); no sync. The implementer edits code, never git state; the analyst changes nothing |
@@ -175,6 +175,21 @@ counts once the assistant has checked the actual files or commits. It says why: 
 **Corrections**: "drop Q3" deletes it. "Q3 is a follow-up" moves it (new F ID). "Q3: always hourly" closes it with
 the answer and logs it.
 
+**Deleting a mistaken entry**: entries are history and normally stay (closed items, superseded decisions, the
+append-only `log.md` and `qa.md`). When one is simply a mistake, say so, naming it: "delete D7", "delete that qa
+entry, I gave the wrong idea number", "remove the last log entry", "delete R1.4". It is deleted whole, only on your
+explicit word, never as a tidy-up; when it's unclear which entry you mean, Claude asks.
+
+- Ticket and inbox items go as with "drop Q3" (planned items too). `log.md` entries, reviews and findings are deleted
+  by the main session; `spec/` entries (`D`, `V`, qa) by the architect, through `/devlog:design delete <entry>` or
+  the same plain words.
+- If anything refers to the entry (a later decision superseding it, a planned item's refs, a finding `from:` it, a
+  follow-up naming a finding), nothing is deleted yet: you get the list, and say "delete anyway" (the references
+  stay as they are) or how to change them. Nothing is rewritten on its own.
+- Deleting a decision undoes nothing else: spec.md text applied for it stays unless you say otherwise.
+- Deleted IDs are never reused: deleting a `spec/` entry, a review or a finding logs a `note` entry (`deleted D7
+  (spec/decisions.md): …`), and numbering counts it. Dropped ticket items and deleted log entries aren't logged.
+
 **Another ticket**: start the capture with its key (`DL-1 q: …`, `fu for DL-1: …`). It goes to that ticket, the
 current ticket stays as it is, and the acknowledgement includes the key (`→ DL-1 Q2`). The ticket must already exist.
 
@@ -202,7 +217,8 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
 ```
 
 - **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
-  resolution; dropped items are deleted.
+  resolution; dropped items are deleted. Any other entry is deleted only on your word (see [Capturing
+  items](#capturing-items), "Deleting a mistaken entry").
 - **log.md** gets an entry for each park, checkpoint, ticket finished, import, decision, answered question, delegated
   task (including an implemented review batch), review run or imported, spec seeded from a document, and
   implementation plan applied (kinds: `note`, `decision`, `answer`, `delegated`, `park`, `checkpoint`, `done`,
@@ -261,7 +277,7 @@ trade-offs, but writes a decision only when you've made it, and only edits the s
 |---|---|
 | `spec.md` | The design as currently intended, free-form. Suggested sections: Context and goals, Design, Interfaces and data, Open points. A `status:` line says `draft` or `accepted <date>`; a `source:` line names the document it was seeded from, if any. |
 | `decisions.md` | The history: your decisions, `D1`, `D2`, … (never reused): title, date, decision, reason, alternatives considered. A replaced decision stays, marked `superseded by Dn`. Decisions taken from a seeded document are marked with its `source:`; divergences are marked `divergence`. |
-| `qa.md` | Append-only log of questions to the architect: time, question, answer, references. An answer the spec doesn't settle is marked `open`, with options if it has some. |
+| `qa.md` | Append-only log of questions to the architect: time, question, answer, references. An answer the spec doesn't settle is marked `open`, with options if it has some. An entry made by mistake can be deleted on your word ("delete that qa entry"). |
 | `vetting.md` | What vetting a divergence found (the findings), `V1`, `V2`, … (never reused): time, the divergence it came from, what's affected, why it's a problem, and a status (`open`, `resolved`, `dismissed`). |
 
 The exact formats are in `templates/workspace/README.md`, which new workspaces get as their `README.md`; the
@@ -455,6 +471,7 @@ a dialog:
 | "dismiss, not reachable" | `dismissed: not reachable` |
 | "R1.2 fixed" | `fixed` (only ever on your word) |
 | "reopen R1.3", "unqueue R1.4" | back to `open` |
+| "delete R1.4, pasted twice", "delete R2" | the finding (or the whole review) is deleted and a `note` logged; only on your word |
 
 Without an ID, a decision applies to the finding just shown, and the next one follows. Findings aren't ticket items
 unless you defer them. On a spec finding, keeping the code as it is ("R1.5: keep Redis, because …", or accepting a

@@ -64,11 +64,11 @@ Within a workspace:
 - `tickets/<KEY>/ticket.md`: current state. Edit in place.
 - `tickets/<KEY>/log.md`: append-only journal. Each entry is a heading `## YYYY-MM-DD HH:MM — <kind>` (kind: note,
   decision, answer, delegated, park, checkpoint, done, import, spec, plan, review) followed by a few lines. Never rewrite past
-  entries.
+  entries; delete one only on the user's explicit word (see Deleting entries, below).
 - `tickets/<KEY>/reviews/`: one checklist per review (`R1-<date>-<slug>.md`), findings `R1.1`, `R1.2`, ...; you
   write these through `devlog:review`.
 - `tickets/<KEY>/spec/`: the design spec (`spec.md`, `decisions.md`, `qa.md`, `vetting.md`), owned by the architect
-  agent. Read it freely; never edit it yourself.
+  agent. Read it freely; never edit it yourself, deletions included.
 - `inbox.md`: items with no ticket, IDs `N1`, `N2`, ...
 - `index.md`: one line per ticket in this workspace; keep its status in step with `ticket.md`.
 
@@ -114,6 +114,15 @@ its text and refs. Todos the user captures are unplanned; never add refs to them
 
 Corrections are short: "drop Q3" deletes it; "Q3 is a follow-up" moves it to Follow-ups with the next F ID; "Q3:
 always hourly" closes it with the answer and logs an `answer` entry.
+
+**Deleting entries.** Entries are history and stay, except a mistake the user tells you to delete, naming the entry
+("delete D7", "delete that qa entry, I gave the wrong idea number", "remove the last log entry"). Only then: never on
+your own judgement, as a tidy-up, or from words that don't say which entry (ask). Ticket and inbox items: as "drop
+Q3", planned ones included. A `log.md` entry, a review or a finding: delete it yourself. A `spec/` entry (`D`, `V`,
+qa): through the `devlog:design` skill, which relays it to the architect. Whatever refers to the entry is reported to
+the user before anything is deleted, never rewritten or left dangling silently. A deleted ID is never reused: a
+deleted `spec/` entry, review or finding gets a `note` entry in `log.md` (`deleted D7 (spec/decisions.md): <title>`),
+which keeps its ID counted; a dropped item or a deleted log entry gets none. Acknowledge `→ D7 deleted`.
 
 ## Design spec
 

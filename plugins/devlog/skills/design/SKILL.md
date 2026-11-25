@@ -1,7 +1,7 @@
 ---
 name: design
-description: Work on a ticket's design spec (tickets/<KEY>/spec/) through devlog's architect agent. Seed the spec from an existing architecture or design document, ask for proposed spec changes or options on a design question, apply the user's decision, sync the spec with the code (record divergences and vet them), mark the spec accepted, turn it into an implementation plan (the ticket's planned Todo items) and keep those items in step with later design changes, or show the spec's outline. Use when the user runs /devlog:design, or asks to start, change or review a ticket's design or spec, to bring a design document into it, to sync or reconcile the spec with the code, to accept the spec, or to plan the implementation from it.
-argument-hint: "[TICKET-KEY] [path | sync [section or topic] | accept | plan | request]"
+description: Work on a ticket's design spec (tickets/<KEY>/spec/) through devlog's architect agent. Seed the spec from an existing architecture or design document, ask for proposed spec changes or options on a design question, apply the user's decision, sync the spec with the code (record divergences and vet them), mark the spec accepted, turn it into an implementation plan (the ticket's planned Todo items) and keep those items in step with later design changes, delete a mistaken spec entry (a decision, finding or qa entry) on the user's explicit word, or show the spec's outline. Use when the user runs /devlog:design, or asks to start, change or review a ticket's design or spec, to bring a design document into it, to sync or reconcile the spec with the code, to accept the spec, to plan the implementation from it, or to delete a spec entry.
+argument-hint: "[TICKET-KEY] [path | sync [section or topic] | accept | plan | delete <entry> | request]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Read, Edit, Agent, SendMessage, AskUserQuestion
 ---
 
@@ -32,6 +32,9 @@ are in the workspace's `README.md`; read it before your first write in a session
    - `accept`: **accept**. So is the user accepting the spec as a whole in plain words ("the spec is good, accept
      it"); accepting a proposal or a sync item is a decision, not this.
    - `plan`: **plan**. So is a plain request to turn the spec into tasks or plan the implementation from it.
+   - `delete` followed by what to delete: **delete**. So is the user's plain word to delete a `D` entry, a `V`
+     finding or a qa entry ("delete D7", "delete that qa entry, wrong idea number"); see [Deleting an
+     entry](#deleting-an-entry).
    - a single word that is a path (starts with `/`, `~` or `.`, or names an existing file): **seed** if
      `spec/spec.md` doesn't exist, else **merge**. Expand a leading `~`. If the file can't be read, say so and stop.
    - anything else: **request**
@@ -47,6 +50,7 @@ are in the workspace's `README.md`; read it before your first write in a session
 | sync | `Sync the spec with the code[, limited to: <scope>]. Write nothing.` | Show the report and stop; the user answers per item. |
 | accept | `The user accepted the spec. Set its status to accepted.` | See [Accepting the spec](#accepting-the-spec). |
 | plan | `Plan: propose the implementation plan from the spec and its decisions. Write nothing.` | See [plan](#plan); check the spec's status first. |
+| delete | `The user asked to delete, verbatim: <their words>. Delete it, or report what refers to it and write nothing.` | See [Deleting an entry](#deleting-an-entry). |
 
 Show the architect's reply verbatim (its report text), without rewording, summarising, or adding commentary or
 options of your own. After it, add only your own lines: the log entry you wrote and the sync lines verbatim, and the
@@ -102,6 +106,25 @@ When the user resolves or dismisses findings in plain words ("V2 dismissed, inte
 the same architect `The user's word on findings, verbatim: <their words>. Update their status.` Show its reply
 verbatim. If it wrote a `D` entry, log a `decision` entry as above and follow [The re-plan
 check](#the-re-plan-check); a status change alone gets no log entry.
+
+## Deleting an entry
+
+Only on the user's explicit word naming the entry; never on your own, and never to tidy up. A request to remove
+spec.md text is a request, not this. No `spec/`: say `<KEY> has no spec yet` and stop.
+
+1. Send the delete task (above) to the same architect, or a fresh one. If it asks which entry, relay that; nothing
+   has been written.
+2. If its reply is `Not deleted (nothing written): …` (something refers to the entry), show it verbatim and stop.
+   The user's answer ("delete anyway", or how to change the references) goes to the same architect: `The user's
+   answer on the delete, verbatim: <their words>.` Then continue from step 3 with its reply.
+3. When it replies `Deleted: …`, append to `log.md` one entry, using the time of the request: `## <YYYY-MM-DD HH:MM>
+   — note`, then one line per deleted entry, `deleted D7 (spec/decisions.md): <its title>`, `deleted V2
+   (spec/vetting.md): <its title>`, `deleted qa 2026-11-25 16:40 (spec/qa.md): <the user's reason, else the
+   question cut to a few words>`. This keeps the deleted IDs from being reused. Leave earlier `log.md` entries that
+   name it as they are, unless the user says to delete them too.
+4. Show the architect's reply verbatim. No sync (the next workspace sync commits it), no re-plan check, unless the
+   user's answer also changed spec.md or decided something: then that part is a decision as in [When the user
+   decides](#when-the-user-decides).
 
 ## Accepting the spec
 

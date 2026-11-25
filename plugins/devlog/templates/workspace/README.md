@@ -53,7 +53,8 @@ Items in `ticket.md` carry a per-ticket ID by type, numbered upward and never re
 | I      | Ideas      | `- I3 text`                           |
 
 Items recorded from conversation rather than an explicit request end with `_(inferred)_`. Closed items stay in
-place, checked, with a short resolution: `- [x] Q2 ... → always hourly`. Dropped items are deleted.
+place, checked, with a short resolution: `- [x] Q2 ... → always hourly`. Dropped items are deleted (see [Deleting
+entries](#deleting-entries)).
 
 ### Planned items
 
@@ -130,9 +131,10 @@ Reason: imports are the only writer
 Alternatives: per-request cache (repeated loads); none (slow quotes)
 ```
 
-IDs `D1`, `D2`, … are per ticket and never reused. The `date:` line may add, separated by ` · `: `source: <path>`
-(a decision stated in a seeded document; reason and alternatives only if the document gives them), `supersedes: Dn`,
-`settles: qa <time>`, `resolves: Vn`. A superseded entry stays, with ` (superseded by Dm)` appended to its heading.
+IDs `D1`, `D2`, … are per ticket and never reused, deleted ones included. The `date:` line may add, separated by
+` · `: `source: <path>` (a decision stated in a seeded document; reason and alternatives only if the document gives
+them), `supersedes: Dn`, `settles: qa <time>`, `resolves: Vn`. A superseded entry stays, with ` (superseded by Dm)`
+appended to its heading.
 
 A **divergence** (the code departs from the plan and the user keeps it) is a `D` entry tagged `divergence`, with the
 user's reason, the old plan in `Planned:` and the code in `Code:`; spec.md is then updated to the new intent:
@@ -159,7 +161,7 @@ Refs: spec §Interfaces and data; D2
 ```
 
 The heading's status is `answered` or `open`; an open entry later settled by a decision becomes `settled: D4`.
-Entries are otherwise never rewritten.
+Entries are otherwise never rewritten, only deleted on the user's word (see [Deleting entries](#deleting-entries)).
 
 **vetting.md** records the findings from vetting a divergence: other parts of the spec, decisions, open questions or code
 that assumed the old plan.
@@ -173,8 +175,8 @@ Options: (a) broadcast an invalidation event; (b) short TTL as the bound on stal
 Status: open
 ```
 
-IDs `V1`, `V2`, … are per ticket and never reused; `from:` is the divergence. `Status:` is `open`, `resolved: <how,
-or Dn>` or `dismissed: <reason>`, and is the only line that changes.
+IDs `V1`, `V2`, … are per ticket and never reused, deleted ones included; `from:` is the divergence. `Status:` is
+`open`, `resolved: <how, or Dn>` or `dismissed: <reason>`, and is the only line that changes.
 
 In `log.md`, a `spec` entry records seeding or merging a document (with its `source:`) and a `decision` entry names
 the `D` IDs written (for a divergence, also the `V` IDs its vet found), or `spec accepted`. A `plan` entry records
@@ -234,6 +236,38 @@ left out:
 
 The kind is `code-review`, `code-review + spec` or `import`. In `log.md`, a `review` entry records a review run or
 imported, and a `delegated` entry records a batch implemented.
+
+## Deleting entries
+
+Entries are history and stay: closed items stay checked, superseded decisions stay marked, `log.md` and `qa.md` are
+append-only. The one exception is a mistake the user names (an entry recorded in error, a question asked with the
+wrong ID in it): on the user's explicit word naming it ("delete D7", "delete the qa entry from 16:40", "remove the
+last log entry"), that entry is deleted whole. Never on the plugin's own judgement, as a tidy-up, or from a request
+that doesn't say which entry; when it's unclear, it asks.
+
+- **Ticket and inbox items**: "drop Q3" deletes the item. A planned item the user deletes this way is deleted too,
+  unlike a re-plan's drop, which closes it.
+- **`log.md` entries, reviews and review findings** are deleted by the main session. A deleted review takes its
+  file and its rollup line; a deleted finding is removed from its review, its Batch block and the rollup counts.
+- **`spec/` entries** (a `D` entry, a `V` finding, a qa entry) are deleted by the architect; the main session
+  relays the request. spec.md is not an entry: changing it is a design request or an editorial edit. Deleting a `D`
+  entry undoes nothing else: spec.md text applied for it stays unless the user says otherwise.
+- **References are never left dangling silently or rewritten.** Before deleting an entry, whatever refers to it is
+  looked up: in `spec/` (`supersedes:`, `(superseded by Dn)`, `settles:`, `settled: Dn`, `resolves:`, `from:`,
+  `Affects:`, `Refs:`, spec.md text), planned items' refs in `ticket.md`, review findings' `spec:` refs, and an `F`
+  item naming a finding. If anything does, nothing is deleted yet: the references are reported and the user says
+  what to do (delete anyway, leaving them as they are, or how to change them).
+- **A deleted ID is never reused.** Deleting a `spec/` entry, a review or a finding is logged as a `note` entry that
+  names it, which keeps its ID counted: next IDs are one more than the highest in the file (or `reviews/` and the
+  rollup lines) or in a `deleted` line in `log.md`.
+
+```
+## 2026-11-25 16:55 — note
+deleted qa 2026-11-25 16:40 (spec/qa.md): asked about I4, meant I3
+deleted D7 (spec/decisions.md): Cache profiles in Redis
+```
+
+Dropping a ticket item and deleting a `log.md` entry are not logged.
 
 ## Delegated work
 
