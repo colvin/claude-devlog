@@ -21,7 +21,7 @@ the status parts and mention `/devlog:design` for the design content.
 
 1. Key and path. If the first word is shaped `LETTERS-NUMBER` (any case), it's the key, uppercased, and the rest is
    the path; otherwise it's all the path and the key is the output of `devlog.sh ticket`. From a plain request
-   ("import ~/notes/progress.md into EN-6000"), take both from the wording. No key: ask which ticket. No path: ask for
+   ("import ~/notes/progress.md into ACME-6000"), take both from the wording. No key: ask which ticket. No path: ask for
    it. Either way, stop there. Expand a leading `~`; if the file can't be read, say so and stop.
 2. Run `devlog.sh resume --key <KEY>`. It syncs (when possible) and says whether the ticket is tracked and which
    workspace it's in. Note its sync lines. Read that workspace's `README.md` (`devlog.sh dir --key <KEY>`) before
@@ -39,7 +39,7 @@ the status parts and mention `/devlog:design` for the design content.
    - Run `devlog.sh init-ticket <KEY>`. It creates the ticket in the right workspace and prints its directory.
    - Title, in the first line of `ticket.md`: from the document's own title (its top heading, without the key or
      words like "progress" or "notes") if it has one; else from the branch name, as `/devlog:ticket` does
-     (`EN-5722-normalized-profiles` → `Normalized profiles`), or blank if the branch doesn't match the key.
+     (`ACME-5722-normalized-profiles` → `Normalized profiles`), or blank if the branch doesn't match the key.
    - Add `- [<KEY>](tickets/<KEY>/ticket.md) — active — <title>` to that workspace's `index.md` (the directory above
      `tickets/`).
    - Write **Where I am** below its HTML comment line, and the items into their sections, numbered from 1.

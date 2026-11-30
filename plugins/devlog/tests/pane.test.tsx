@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 import { fitPath, parse } from '../hooks/pane'
 
 const SAMPLE = [
-  'repo: colvin/claude-devlog',
+  'repo: acme/claude-devlog',
   'branch: dl-1-work',
   'state: dirty (2 uncommitted) · ahead 1 of origin/dl-1-work',
   'path: ~/src/work/clients/acme/claude-devlog',
@@ -210,7 +210,7 @@ test('the header shows the repo (bold), branch, state and path, undimmed, the pa
   await clock.settle()
 
   const wide = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const repo = await wide.find({ type: 'Text', text: 'repo: colvin/claude-devlog' })
+  const repo = await wide.find({ type: 'Text', text: 'repo: acme/claude-devlog' })
   const branch = await wide.find({ type: 'Text', text: 'branch: dl-1-work' })
   const state = await wide.find({ type: 'Text', text: /^state: dirty \(2 uncommitted\) · ahead 1/ })
   const path = await wide.find({ type: 'Text', text: /^path:/ })

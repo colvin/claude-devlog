@@ -10,12 +10,13 @@ configuration, sync, internals and troubleshooting. In a session, `/devlog:help 
 
 ## Install on a machine
 
-1. Clone this repo and the devlog data repos (workspaces; e.g. `~/devlog`, `~/devlog-enerflo`).
-2. Register the marketplace and enable the plugin in `~/.claude/settings.json`; the snippet is in the manual under
+1. Install `jq` if it's missing (`brew install jq`, `apt install jq`); `devlog.sh` needs it.
+2. Clone this repo and the devlog data repos (workspaces; e.g. `~/devlog`, `~/devlog-work`).
+3. Register the marketplace and enable the plugin in `~/.claude/settings.json`; the snippet is in the manual under
    "Registering the plugin".
-3. Register the workspaces: `plugins/devlog/scripts/devlog.sh workspace add <name> <path> [PREFIX...]` (manual:
+4. Register the workspaces: `plugins/devlog/scripts/devlog.sh workspace add <name> <path> [PREFIX...]` (manual:
    "Workspaces"). Optional: `devlog.sh config set DEVLOG_SCRATCH <path>`.
-4. Start a session, `/devlog:enable` (persona on for the project), `/devlog:ticket`.
+5. Start a session, `/devlog:enable` (persona on for the project), `/devlog:ticket`.
 
 ## Layout
 
@@ -35,6 +36,6 @@ plugins/devlog/
   hooks/pane.tsx                    status pane beside the chat (hooks module; /devlog-pane toggles it)
   types/index.d.ts                  the pane module's state types
   tests/pane.test.tsx               the pane module's tests (claude plugin test plugins/devlog)
-  scripts/devlog.sh                 config, workspace sync, resume, code repo synopsis (bash 3.2+, BSD/GNU, no jq)
+  scripts/devlog.sh                 config, workspace sync, resume, code repo synopsis (bash 3.2+, BSD/GNU, jq)
   templates/                        ticket.md skeleton; workspace/ seed for new data repos
 ```

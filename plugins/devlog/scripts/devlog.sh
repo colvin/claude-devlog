@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # devlog helper. Portable across macOS (bash 3.2, BSD userland) and Linux (GNU userland):
-# no associative arrays, no sed -i, no GNU-only flags, no jq.
+# no associative arrays, no sed -i, no GNU-only flags. Requires jq (enable/disable and the SessionStart hook).
 #
 # Usage: devlog.sh <command> [args]
 #   config                   show effective settings, workspaces, and where each comes from
@@ -59,7 +59,7 @@
 #   DEVLOG_SCRATCH  scratch for temporary files                    default: ${XDG_CACHE_HOME:-~/.cache}/devlog
 # Workspaces (config file only):
 #   WORKSPACE_<name>=PATH    a data repo; ticket keys are routed to it by prefix
-#   PREFIXES_<name>=EN EF    ticket prefixes belonging to <name>
+#   PREFIXES_<name>=ACME OPS ticket prefixes belonging to <name>
 #   DEFAULT_WORKSPACE=<name> receives keys with unlisted prefixes (default: first workspace listed)
 # A DEVLOG_DIR environment variable overrides workspaces for that run (single repo).
 # Config file: $DEVLOG_CONFIG, else ${XDG_CONFIG_HOME:-~/.config}/devlog/config, with KEY=value lines.
@@ -666,91 +666,27 @@ cmd_current() {
 
 # ---------------------------------------------------------------------------------------------------------------
 # Output style: /devlog:enable and /devlog:disable edit the `outputStyle` key that `/output-style` saves in the
-# project's .claude/settings.local.json (a plugin can't run /output-style itself). No jq: a small awk parser walks the
-# top-level object, so other keys, nesting and formatting are kept as they are.
+# project's .claude/settings.local.json (a plugin can't run /output-style itself). Edited with jq, so other keys and
+# nesting are kept (jq rewrites the file with its own formatting).
 
 STYLE_NAME="devlog:assistant"
 
-# Reads a JSON file (empty or missing: no object yet). mode=get prints KEY's raw top-level value (nothing if absent);
-# mode=set prints the file with KEY set to the raw JSON value VAL (replaced in place, else added as the first member,
-# with the same spacing as the member after it); mode=del prints it with KEY's member and one adjoining comma
-# removed. Exits 3 when the file isn't a JSON object, 4 when del finds no KEY.
-JSON_AWK='
-function ws(i,   c) {
-  for (; i <= n; i++) { c = substr(s, i, 1); if (c != " " && c != "\t" && c != "\r" && c != "\n") break }
-  return i
-}
-function str(i,   c) { # i at an opening quote; returns the index after the closing quote, or 0
-  for (i++; i <= n; i++) {
-    c = substr(s, i, 1)
-    if (c == "\\") i++
-    else if (c == "\"") return i + 1
-  }
-  return 0
-}
-function skipval(i,   c, d) { # returns the index after the value starting at i, or 0
-  c = substr(s, i, 1)
-  if (c == "\"") return str(i)
-  if (c == "{" || c == "[") {
-    for (d = 0; i <= n; ) {
-      c = substr(s, i, 1)
-      if (c == "\"") { i = str(i); if (!i) return 0; continue }
-      if (c == "{" || c == "[") d++
-      else if (c == "}" || c == "]") { d--; if (!d) return i + 1 }
-      i++
-    }
-    return 0
-  }
-  for (; i <= n; i++) { c = substr(s, i, 1); if (index(",}] \t\r\n", c)) break }
-  return i
-}
-{ s = s $0 "\n" }
-END {
-  n = length(s); i = ws(1)
-  if (i > n) {
-    if (mode == "set") printf "{\n  \"%s\": %s\n}\n", key, val
-    else if (mode == "del") exit 4
-    exit 0
-  }
-  if (substr(s, i, 1) != "{") exit 3
-  ob = i; i = ws(i + 1); first = 0; prevcomma = 0; found = 0
-  if (substr(s, i, 1) == "}") cb = i
-  else for (;;) {
-    if (substr(s, i, 1) != "\"") exit 3
-    ks = i; ke = str(i); if (!ke) exit 3
-    if (!first) first = ks
-    i = ws(ke); if (substr(s, i, 1) != ":") exit 3
-    vs = ws(i + 1); ve = skipval(vs); if (!ve || ve == vs) exit 3
-    this = (!found && substr(s, ks + 1, ke - ks - 2) == key)
-    if (this) { found = 1; fks = ks; fvs = vs; fve = ve; fprev = prevcomma }
-    i = ws(ve); c = substr(s, i, 1)
-    if (c == ",") { prevcomma = i; i = ws(i + 1); if (this) fnext = i; continue }
-    if (c == "}") { cb = i; break }
-    exit 3
-  }
-  if (mode == "get") { if (found) print substr(s, fvs, fve - fvs); exit 0 }
-  if (mode == "set") {
-    if (found) out = substr(s, 1, fvs - 1) val substr(s, fve)
-    else if (!first) out = substr(s, 1, ob) "\n  \"" key "\": " val "\n" substr(s, cb)
-    else {
-      sep = substr(s, ob + 1, first - ob - 1); if (sep == "") sep = " "
-      out = substr(s, 1, first - 1) "\"" key "\": " val "," sep substr(s, first)
-    }
-  } else {
-    if (!found) exit 4
-    if (fnext) out = substr(s, 1, fks - 1) substr(s, fnext)          # drop "key": value, and the space after it
-    else if (fprev) out = substr(s, 1, fprev - 1) substr(s, fve)     # last member: drop the comma before it
-    else out = substr(s, 1, ob) substr(s, cb)                        # only member: leave {}
-  }
-  printf "%s", out
-}
-'
+# have_jq: true when jq is on PATH. JQ_MISSING is the message for commands that can't run without it.
+have_jq() { command -v jq >/dev/null 2>&1; }
+JQ_MISSING="devlog needs jq, which isn't installed: install jq (e.g. brew install jq, apt install jq)"
 
-# json_edit MODE FILE [KEY [VALUE]]: run JSON_AWK on FILE (missing: empty).
+# json_edit MODE FILE [KEY [VALUE]]: read FILE (empty or missing: no object yet). mode=get prints KEY's top-level value
+# as compact JSON (nothing if absent); mode=set prints the file with KEY set to the JSON value VALUE; mode=del prints
+# it with KEY removed. Fails when the file isn't a single JSON object.
 json_edit() {
-  local f="$2"
+  local mode="$1" f="$2" key="${3:-outputStyle}" val="${4:-null}"
   [ -f "$f" ] || f=/dev/null
-  awk -v mode="$1" -v key="${3:-outputStyle}" -v val="${4:-}" "$JSON_AWK" "$f"
+  # shellcheck disable=SC2016 # $k, $v and $m are jq variables
+  jq -s -r --arg k "$key" --arg m "$mode" --argjson v "$val" '
+    if length > 1 or ((.[0] // {}) | type) != "object" then error("not a JSON object") else (.[0] // {}) end
+    | if $m == "get" then (if has($k) then .[$k] | tojson else empty end)
+      elif $m == "set" then .[$k] = $v
+      else del(.[$k]) end' "$f"
 }
 
 # Replace FILE's content with the output of `json_edit MODE FILE KEY VALUE`. Written through a temp file, then copied
@@ -773,8 +709,9 @@ cmd_output_style() {
     *) echo "usage: devlog.sh output-style enable|disable [PROJECT-DIR]" >&2; return 2 ;;
   esac
   if [ ! -d "$dir" ]; then echo "No project directory at $dir; nothing changed."; return 0; fi
+  if ! have_jq; then echo "$JQ_MISSING; nothing changed."; return 0; fi
   file="$dir/.claude/settings.local.json"
-  if ! cur=$(json_edit get "$file"); then
+  if ! cur=$(json_edit get "$file" 2>/dev/null); then
     echo "Couldn't read $file as a JSON object; left it unchanged. Edit \"outputStyle\" there by hand, or use /output-style."
     return 0
   fi
@@ -805,12 +742,17 @@ cmd_output_style() {
 # ---------------------------------------------------------------------------------------------------------------
 # Resume and hooks
 
+# Without jq the hook still runs (from $CLAUDE_PROJECT_DIR or the cwd) and says to install it, so a session never
+# starts without its resume context.
 cmd_hook_start() {
   read_hook_input
-  local cwd
-  cwd=$(hook_field cwd)
+  local cwd="" nojq=""
+  if have_jq; then cwd=$(hook_field cwd); else nojq=1; fi
   cwd="${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}"
-  cmd_resume --nosync "$cwd" # never sync or touch the network from a hook
+  local rc=0
+  cmd_resume --nosync "$cwd" || rc=$? # never sync or touch the network from a hook
+  [ -n "$nojq" ] && printf '\nwarning: %s\n' "$JQ_MISSING"
+  return $rc
 }
 
 cmd_resume() {
@@ -1164,13 +1106,17 @@ cmd_status() {
   return 0
 }
 
-# Read the hook's JSON stdin (if any) and pull out a top-level string field without jq.
+# Read the hook's JSON stdin (if any) and print a top-level string field (nothing if absent, not a string, or the
+# input isn't JSON).
 HOOK_INPUT=""
 read_hook_input() {
   if [ ! -t 0 ]; then HOOK_INPUT=$(cat); fi
 }
 hook_field() {
-  printf '%s' "$HOOK_INPUT" | tr -d '\n' | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+  [ -n "$HOOK_INPUT" ] || return 0
+  # shellcheck disable=SC2016 # $k is a jq variable
+  printf '%s' "$HOOK_INPUT" | jq -r --arg k "$1" 'if type == "object" and (.[$k] | type) == "string" then .[$k] else empty end' 2>/dev/null
+  return 0
 }
 
 # ---------------------------------------------------------------------------------------------------------------

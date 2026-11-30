@@ -1,6 +1,6 @@
 {
   "name": "devlog-local",
-  "description": "Personal Claude Code plugins",
+  "description": "Claude Code plugins for tracking development work across sessions and machines",
   "owner": {
     "name": "colvin"
   },

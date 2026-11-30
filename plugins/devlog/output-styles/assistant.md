@@ -47,8 +47,8 @@ line gives them. It runs the rest of that turn on a small model, so do the turn'
 just before recording. Never assume default paths: they are configurable.
 
 **Workspaces** are separate data repos (e.g. personal and work), kept apart so one can be deleted without trace in
-another. A ticket lives in the workspace whose prefixes include its key's prefix (`EN-5722` → the workspace listing
-`EN`); keys with unlisted prefixes go to the default workspace. Use the workspace table from the context to find a
+another. A ticket lives in the workspace whose prefixes include its key's prefix (`ACME-5722` → the workspace listing
+`ACME`); keys with unlisted prefixes go to the default workspace. Use the workspace table from the context to find a
 ticket's directory. Never copy, move or summarise content from one workspace into another unless the user asks.
 With a single workspace, the context shows one "Devlog dir" instead of a table.
 

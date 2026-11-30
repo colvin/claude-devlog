@@ -40,10 +40,11 @@ per machine; the config file is not synced.
 
 ## Quick start
 
-1. Make sure the plugin is enabled (see [Configuration](#registering-the-plugin)), then start a new session.
+1. Make sure the plugin is enabled (see [Configuration](#registering-the-plugin)) and `jq` is installed, then start a
+   new session.
 2. Turn on the assistant persona: `/devlog:enable` (once per project; `/devlog:disable` turns it off). Without it the
    skills still work, but captures from conversation don't happen and Claude behaves like a normal coding assistant.
-3. On a ticket branch (e.g. `EN-5722-normalized-profiles`), run `/devlog:ticket`. The first time, it creates the
+3. On a ticket branch (e.g. `ACME-5722-normalized-profiles`), run `/devlog:ticket`. The first time, it creates the
    ticket; after that, it shows where you left off.
 4. Work. Mention todos, questions and ideas as you go (see [Capturing items](#capturing-items)).
 5. When you stop, run `/devlog:park` with an optional note.
@@ -56,7 +57,7 @@ reviews, [Reviews](#reviews) (`/devlog:review`).
 **Starting.** Open a session in the repo. If hooks are enabled there, the resume point for the branch's ticket is
 loaded automatically from the local files (the hook doesn't sync); either way, `/devlog:ticket` syncs and shows it
 with the open items. In a repo whose branches don't carry ticket keys, set a default once (see [Tickets without ticket
-branches](#tickets-without-ticket-branches)), or pass the key: `/devlog:ticket EN-5731`.
+branches](#tickets-without-ticket-branches)), or pass the key: `/devlog:ticket ACME-5731`.
 
 **Working.** Talk normally. When you say "I still need to add the migration", the assistant records it and ends its
 reply with `→ T4 (inferred)`. Prefixes make it explicit: `q: are intervals ever 15-min?` → `→ Q2`. Close items in
@@ -255,8 +256,8 @@ rewrite it whole and sync.
 ### Importing an existing document
 
 A ticket already under way often has its own notes: a progress doc, a plan with checkboxes, a scratch file.
-`/devlog:import EN-6000 ~/notes/progress.md` (or "import ~/notes/progress.md into EN-6000"; without a key, the repo's
-ticket) brings it in:
+`/devlog:import ACME-6000 ~/notes/progress.md` (or "import ~/notes/progress.md into ACME-6000"; without a key, the
+repo's ticket) brings it in:
 
 - **Where I am** is written from the document's current state and next step. Open tasks become todos, open questions
   questions (keeping who to ask), deferred work follow-ups, speculative notes ideas.
@@ -272,12 +273,12 @@ ticket) brings it in:
 
 ### Finishing a ticket
 
-A ticket is finished only on your word: `/devlog:done` (the current ticket), `/devlog:done EN-5722 shipped in 4.2`,
+A ticket is finished only on your word: `/devlog:done` (the current ticket), `/devlog:done ACME-5722 shipped in 4.2`,
 or plain words asking to close it. The assistant never closes one on its own judgement.
 
 - **Open items first.** If Todo, Questions or Follow-ups still have open items, it lists them and asks once: **Close
   anyway** (they stay in `ticket.md` as they are), **Move follow-ups to inbox** (each open follow-up becomes an inbox
-  item with the next `N` ID, `(from EN-5722 F2)`, and is closed in the ticket as `→ moved to inbox N7`), or
+  item with the next `N` ID, `(from ACME-5722 F2)`, and is closed in the ticket as `→ moved to inbox N7`), or
   **Cancel**. Ideas don't count. With nothing open, there's no question.
 - **Closing** sets `status: done <date>` in `ticket.md` and its `index.md` line, adds `Done <date>: <your note>` at
   the end of **Where I am**, appends a `done` entry to `log.md`, and syncs. The ticket stops being the session's
@@ -555,7 +556,7 @@ repos that need them, then register the plugin (see [Registering the plugin](#re
 ## Workspaces
 
 A workspace is a separate data repo with its own remote, for keeping kinds of work apart: say personal projects in
-`~/devlog` pushing to your own GitHub, and work for an employer in `~/devlog-enerflo` pushing wherever that work
+`~/devlog` pushing to your own GitHub, and work for an employer in `~/devlog-work` pushing wherever that work
 belongs. Nothing from one workspace is ever written into another, so dropping one (leaving a job) means deleting one
 directory and one config entry, with no trace in the others or their history.
 
@@ -565,34 +566,34 @@ still lands in the personal workspace.
 
 | Ticket | Goes to |
 |---|---|
-| `EN-5722`, `EF-12` | the workspace listing `EN` / `EF` |
+| `ACME-5722`, `OPS-12` | the workspace listing `ACME` / `OPS` |
 | `DL-1`, anything else | the default workspace |
 
 **Inbox items** (no ticket) go to the code repo's workspace: its `devlog.workspace` git config if set, else the
 default. Set it once per clone in work repos so stray work thoughts land in the work inbox:
 
 ```
-git -C ~/src/enerflo-next config devlog.workspace enerflo
+git -C ~/src/acme-app config devlog.workspace work
 ```
 
 **Setting up.** In the config file:
 
 ```
 WORKSPACE_personal=~/devlog
-WORKSPACE_enerflo=~/devlog-enerflo
-PREFIXES_enerflo=EN EF
+WORKSPACE_work=~/devlog-work
+PREFIXES_work=ACME OPS
 DEFAULT_WORKSPACE=personal
 ```
 
 or with the script (`/devlog:configure workspace …` does the same with confirmation steps):
 
 ```
-devlog.sh workspace add personal ~/devlog             # existing repo: just registered
-devlog.sh workspace add enerflo ~/devlog-enerflo EN EF # new path: repo created and seeded
+devlog.sh workspace add personal ~/devlog                # existing repo: just registered
+devlog.sh workspace add work ~/devlog-work ACME OPS     # new path: repo created and seeded
 devlog.sh workspace default personal
-devlog.sh workspace prefixes enerflo EN EF
-devlog.sh workspace for EN-5722                        # → enerflo
-devlog.sh workspace                                    # list
+devlog.sh workspace prefixes work ACME OPS
+devlog.sh workspace for ACME-5722                       # → work
+devlog.sh workspace                                     # list
 ```
 
 The first workspace added becomes the default. With no `WORKSPACE_` entries, devlog uses the single `DEVLOG_DIR` repo
@@ -601,7 +602,7 @@ as before; a `DEVLOG_DIR` environment variable overrides workspaces for that run
 **What you see.** Resume output lists the workspaces and says which one the current ticket is in; `/devlog:status all`
 groups tickets by workspace; sync prints one line per workspace. Commands and captures are otherwise unchanged.
 
-**Dropping a workspace.** `/devlog:configure workspace remove enerflo` unregisters it and, if you confirm, deletes the
+**Dropping a workspace.** `/devlog:configure workspace remove work` unregisters it and, if you confirm, deletes the
 directory. Its remote copy, if any, is yours to delete. Also unset `devlog.workspace` in code repos that pointed at
 it. Separation is per ticket, not per sentence: if a personal ticket's notes mention work by name, that text stays
 where it is.
@@ -672,10 +673,10 @@ The plugin repo's location isn't a devlog setting: Claude Code finds the plugin 
 },
 "enabledPlugins": { "devlog@devlog-local": true },
 "permissions": {
-  "additionalDirectories": ["~/devlog", "~/devlog-enerflo", "~/.cache/devlog"],
+  "additionalDirectories": ["~/devlog", "~/devlog-work", "~/.cache/devlog"],
   "allow": [
     "Read(~/devlog/**)", "Edit(~/devlog/**)",
-    "Read(~/devlog-enerflo/**)", "Edit(~/devlog-enerflo/**)",
+    "Read(~/devlog-work/**)", "Edit(~/devlog-work/**)",
     "Read(~/.cache/devlog/**)", "Edit(~/.cache/devlog/**)"
   ]
 }
@@ -723,12 +724,12 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. `/devlog:enable` and `/devlog:disable` switch it per project. |
 | Agents | `agents/*.md` | The architect (`architect.md`, `devlog:architect`) owns each ticket's design spec; spawned by `/devlog:design`, `/devlog:ask` and `/devlog:review`. The implementer (`implementer.md`) makes code changes, spawned by `/devlog:delegate` and `/devlog:review implement`; the analyst (`analyst.md`) investigates read-only, spawned by `/devlog:delegate`. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
-| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`), the persona switch (`output-style`). Bash 3.2+, BSD or GNU tools, no `jq`. |
+| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`), the persona switch (`output-style`). Bash 3.2+, BSD or GNU tools, and `jq` (required: `output-style` edits settings with it, and the SessionStart hook reads its input with it). |
 | Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. |
 | Status pane | `hooks/pane.tsx` (named under `modules` in `hooks/hooks.json`) | A hooks module that runs `devlog.sh status --session=<id>` from the plugin's own folder and draws the result in a pane; `/devlog-pane` toggles it. See [Status pane](#status-pane). |
 | Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |
 
-**Current ticket**: the key at the start of the branch name (`EN-5722-…` → `EN-5722`), else the repo's
+**Current ticket**: the key at the start of the branch name (`ACME-5722-…` → `ACME-5722`), else the repo's
 `devlog.ticket` git config, unless `/devlog:ticket KEY`
 picked another for the session.
 
@@ -764,6 +765,7 @@ still sync when its commands do.
 |---|---|
 | `/devlog:*` commands don't exist | Plugin not registered or enabled on this machine; see [Registering the plugin](#registering-the-plugin), then restart. |
 | `/devlog:*` commands fail with `No such file or directory` for a cut-off `devlog.sh` path | The plugin repo's path contains a space. The skills run the script unquoted (so their `allowed-tools` rules match), which needs a path without spaces; move the repo (see [Moving things](#moving-things)). |
+| `devlog needs jq, which isn't installed` | Install `jq` (`brew install jq`, `apt install jq`). Until then `/devlog:enable` and `/devlog:disable` change nothing, and the session-start summary uses the project directory instead of the hook's `cwd`. |
 | No resume summary at session start | Hooks disabled in this repo, or the branch has no ticket key. Run `/devlog:ticket`. |
 | Mentions aren't being captured | Persona not on: `/devlog:enable`, then send another message (or `/clear` if it still isn't on). Or the phrasing was ambiguous; use a prefix. |
 | Permission prompt on every capture | Add the `permissions` lines for your data and scratch paths. |

@@ -26,7 +26,7 @@ Each `ticket.md` has a `status:` header line, and each ticket has one line in `i
 
 ```
 - [DL-1](tickets/DL-1/ticket.md) — active — devlog development
-- [EN-5722](tickets/EN-5722/ticket.md) — done 2026-11-23 — Normalized profiles
+- [ACME-5722](tickets/ACME-5722/ticket.md) — done 2026-11-23 — Normalized profiles
 ```
 
 | Status | Set by |

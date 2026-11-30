@@ -21,7 +21,7 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
    if it isn't tracked yet. It records the current branch in the `branch:` header only if the branch is the ticket's
    (and on a tracked ticket only fills in an empty one), so don't edit that line yourself.
 4. If step 2 reported the ticket not tracked yet:
-   - Fill the title in the first line of `ticket.md` from the branch name (e.g. `EN-5722-normalized-profiles` →
+   - Fill the title in the first line of `ticket.md` from the branch name (e.g. `ACME-5722-normalized-profiles` →
      `Normalized profiles`), or leave it for the user if the branch doesn't match the key.
    - Add `- [<KEY>](tickets/<KEY>/ticket.md) — active — <title>` to that workspace's `index.md` (the directory
      above `tickets/`).
