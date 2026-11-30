@@ -674,7 +674,9 @@ jq . ~/.claude/settings.json > /dev/null && echo valid
 Per machine:
 
 - `path` is the absolute location of the plugin repo on that machine (e.g. `/Users/<you>/src/claude-devlog` on macOS,
-  `/home/<you>/src/claude-devlog` on Linux). Use the full path rather than `~`.
+  `/home/<you>/src/claude-devlog` on Linux). Use the full path rather than `~`. It must not contain spaces: the
+  skills run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh` unquoted so their `allowed-tools` rules match, and a
+  space splits that path into separate words.
 - The `~/...` permission paths work unchanged on both systems. They must match `DEVLOG_DIR` and `DEVLOG_SCRATCH` if
   you changed those.
 
@@ -738,6 +740,7 @@ still sync when its commands do.
 | Symptom | Cause and fix |
 |---|---|
 | `/devlog:*` commands don't exist | Plugin not registered or enabled on this machine; see [Registering the plugin](#registering-the-plugin), then restart. |
+| `/devlog:*` commands fail with `No such file or directory` for a cut-off `devlog.sh` path | The plugin repo's path contains a space. The skills run the script unquoted (so their `allowed-tools` rules match), which needs a path without spaces; move the repo (see [Moving things](#moving-things)). |
 | No resume summary at session start | Hooks disabled in this repo, or the branch has no ticket key. Run `/devlog:ticket`. |
 | Mentions aren't being captured | Persona not on: `/devlog:enable`, then send another message (or `/clear` if it still isn't on). Or the phrasing was ambiguous; use a prefix. |
 | Permission prompt on every capture | Add the `permissions` lines for your data and scratch paths. |
