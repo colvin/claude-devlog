@@ -87,7 +87,15 @@ behind the change (or the spec section, when no decision covers it). A planned i
 other and never reopened or reworded: rework a design change calls for is a new item with `was Tn`. An open planned
 item may be reworded in place (same ID) when a design change refines it.
 
-Inbox items use the prefix `N` (`N1`, `N2`, ...).
+Inbox items use the prefix `N` (`N1`, `N2`, ...). An inbox item moved to a ticket (possibly in another workspace)
+gets the next ID of its section there, Ideas unless a kind was given, and names its source: `- I3 ... (from inbox
+N2)`; the inbox entry is closed in place, `- [x] N2 ... → moved to DL-1 I3`.
+
+The `## Where I am` section of `ticket.md` is the resume point: a summary paragraph of 1–2 lines (what's in flight,
+the next step), a blank line, then the detail (how far it got, the thread of thought and why, gaps and caveats that
+aren't items, the user's notes). Open items are never repeated there. `/devlog:status` and the status pane show the
+summary paragraph only. The assistant keeps it current as work is done; `/devlog:park` and `/devlog:checkpoint`
+rewrite it.
 
 The `## Reviews` section of `ticket.md` holds one rollup line per review, not items (see [Reviews](#reviews)).
 

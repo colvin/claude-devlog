@@ -15,13 +15,19 @@ User's note: `$ARGUMENTS`
    `devlog.sh ticket`. If there is none, say so and stop.
 2. Find the ticket's directory with `devlog.sh dir --key <KEY>` (its workspace) and rewrite the **Where I am**
    section of `tickets/<KEY>/ticket.md` (keep the HTML comment line). Write it for the user picking this up cold,
-   possibly on another machine, in 3–8 lines:
-   - what is in flight and how far it has got
-   - the current thread of thought: what they are about to do or weighing, and why
-   - the user's note, kept in their words
-   Use what happened in this conversation. Don't invent intent; if the session gives little to go on, keep it short
-   and factual. Never record the code repo's branch, commits or uncommitted changes here (they go stale); mention
-   code state only as the user described it.
+   possibly on another machine, in two parts:
+   - **Summary**: one paragraph of 1–2 lines, then a blank line. `/devlog:status` and the status pane show only this:
+     what is in flight and the next step, in a phrase each.
+   - **Detail**: as long as the context needs, no padding. Keep what will be needed later and isn't in the files:
+     - what is in flight and how far it has got
+     - the current thread of thought: what they are about to do or weighing, and why
+     - known gaps, caveats and loose ends that aren't items
+     - the user's note, kept in their words
+   Start from the current text (it may already be up to date) and use what happened in this conversation. Don't
+   invent intent; if the session gives little to go on, keep it short and factual. Don't list or count open items:
+   Todo, Questions and Follow-ups hold them (name an item's ID only where it is what's in flight). Never record the
+   code repo's branch, commits or uncommitted changes here (they go stale); mention code state only as the user
+   described it.
 3. Leave the status alone: don't change `status:` in `ticket.md` or touch `index.md`.
 4. Append a `checkpoint` entry to `log.md`: `## <YYYY-MM-DD HH:MM> — checkpoint`, then one line on what changed
    since the last entry.

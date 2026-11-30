@@ -104,10 +104,10 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 | `/devlog:review [KEY] [run [target] [level] \| import <source> \| next \| status [Rn] \| implement \| Rn.m <decision>]` | Track a code review as a checklist: run code-review (and the architect's spec check) or import a PR's comments, a file or pasted text; step through the findings and decide each; implement the queued batch through the implementer agent. No argument: step through the open findings, each with a recommended resolution and an Accept / Dismiss dialog. See [Reviews](#reviews). | Writes `reviews/R<n>-….md` and the rollup line in `ticket.md`; defer adds an `F` item; logs `review` / `delegated` entries; syncs after run and import. The batch agent edits code, never git state |
 | `/devlog:delegate [KEY] [implement \| analyze] <request \| Tn …>` | Hand code work to the implementer agent or an investigation to the analyst, with a brief built from the ticket files (named Todo items, Where I am, and the spec sections and decisions the items cite, quoted). Shows the agent's report, checks off items it verifiably finished, and passes spec conflicts to you. See [Delegating work](#delegating-work). | Saves the brief in scratch; logs a `delegated` entry; checks off done items (a partial one gets a note); no sync. The implementer edits code, never git state; the analyst changes nothing |
 | `/devlog:implement [KEY] <request \| Tn …>` | Alias for `/devlog:delegate implement` | As `/devlog:delegate` |
-| `/devlog:park [note]` | Rewrites **Where I am**, marks the ticket `parked`, logs a park entry, syncs | Yes |
+| `/devlog:park [note]` | Rewrites **Where I am** (see [The resume point](#the-resume-point)), marks the ticket `parked`, logs a park entry, syncs | Yes |
 | `/devlog:checkpoint [note]` | Like park, but the ticket stays `active`; logs a checkpoint entry | Yes |
 | `/devlog:done [KEY] [note]` | Finish a whole ticket, on your word only. Lists its open items and asks once (close anyway, move open follow-ups to the inbox, or cancel); then marks it `done <date>`, adds a closing line and your note to **Where I am**, logs a `done` entry and syncs. It stops being the session's current ticket. See [Finishing a ticket](#finishing-a-ticket). | Yes |
-| `/devlog:status [KEY \| all]` | Read-only view of one ticket (Where I am, open items, review rollups, open inbox count, and, when the ticket has `spec/`, a Design section: `spec: <draft \| accepted DATE> · <latest D ID or no decisions> · planned <n> open, <m> done` (the planned part only when there are planned items), then up to five lines for the open qa entries, the spec's Open points and the open vetting findings, in that order, and `+N more`), or one line per ticket with open counts (with `· design N open` when it has open design lines; done tickets collapsed into one `Done: KEY, KEY` line per workspace) plus each workspace's open inbox items, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo). `devlog.sh status` renders the view before the skill runs, and a small model relays it, so it costs no tool calls; with no argument it shows the session's current ticket as `/devlog:ticket` (or `/devlog:done`) recorded it in scratch under the session ID, else the repo's (branch or `devlog.ticket`). Session files are tiny; ones older than 30 days are pruned whenever one is written | No |
+| `/devlog:status [KEY \| all]` | Read-only view of one ticket (the summary paragraph of Where I am, open items, review rollups, open inbox count, and, when the ticket has `spec/`, a Design section: `spec: <draft \| accepted DATE> · <latest D ID or no decisions> · planned <n> open, <m> done` (the planned part only when there are planned items), then up to five lines for the open qa entries, the spec's Open points and the open vetting findings, in that order, and `+N more`), or one line per ticket with open counts (with `· design N open` when it has open design lines; done tickets collapsed into one `Done: KEY, KEY` line per workspace) plus each workspace's open inbox items, under the same code repo synopsis as `/devlog:ticket` (once, for the current repo). `devlog.sh status` renders the view before the skill runs, and a small model relays it, so it costs no tool calls; with no argument it shows the session's current ticket as `/devlog:ticket` (or `/devlog:done`) recorded it in scratch under the session ID, else the repo's (branch or `devlog.ticket`). Session files are tiny; ones older than 30 days are pruned whenever one is written | No |
 | `/devlog-pane` | Show or hide the status pane beside the chat; a hide is remembered for new sessions. See [Status pane](#status-pane). | No |
 | `/devlog:enable` | Turn on the assistant persona for this project: sets `"outputStyle": "devlog:assistant"` in its `.claude/settings.local.json`, where `/output-style` saves it (a plugin can't run `/output-style` itself, so this edits the setting directly). Takes effect from your next message, or after `/clear` if it doesn't. | Creates or edits `.claude/settings.local.json`, keeping its other keys |
 | `/devlog:disable` | Turn the persona off for this project: removes `outputStyle` from `.claude/settings.local.json`, and warns when `.claude/settings.json` or `~/.claude/settings.json` still sets one, which then shows through. Takes effect as for enable. | Edits `.claude/settings.local.json` |
@@ -175,6 +175,11 @@ counts once the assistant has checked the actual files or commits. It says why: 
 **Corrections**: "drop Q3" deletes it. "Q3 is a follow-up" moves it (new F ID). "Q3: always hourly" closes it with
 the answer and logs it.
 
+**Inbox item to a ticket**: "move N2 to DL-1" moves an open inbox item to that ticket, as an idea unless you give
+the kind ("N2 is a DL-1 follow-up", "move N2 to DL-1 as a todo"). It gets the next ID there with `(from inbox N2)`,
+and the inbox entry is closed as `→ moved to DL-1 I3` (N2 is never reused). The ticket may be in another workspace
+than the inbox, for an item captured in the wrong place; both data repos change. The ticket must already exist.
+
 **Deleting a mistaken entry**: entries are history and normally stay (closed items, superseded decisions, the
 append-only `log.md` and `qa.md`). When one is simply a mistake, say so, naming it: "delete D7", "delete that qa
 entry, I gave the wrong idea number", "remove the last log entry", "delete R1.4". It is deleted whole, only on your
@@ -219,6 +224,7 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
 - **IDs** are per ticket and per type (`T1`, `Q1`, …), never reused. Closed items stay, checked, with a short
   resolution; dropped items are deleted. Any other entry is deleted only on your word (see [Capturing
   items](#capturing-items), "Deleting a mistaken entry").
+- **Where I am** is the resume point; see [The resume point](#the-resume-point).
 - **log.md** gets an entry for each park, checkpoint, ticket finished, import, decision, answered question, delegated
   task (including an implemented review batch), review run or imported, spec seeded from a document, and
   implementation plan applied (kinds: `note`, `decision`, `answer`, `delegated`, `park`, `checkpoint`, `done`,
@@ -230,6 +236,16 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
   hand if it's wrong; empty means no warning.
 - Everything is plain markdown; edit by hand whenever you like. Keep the section headings and item forms from
   `README.md` so the tools can find things.
+
+### The resume point
+
+**Where I am** in `ticket.md` is a summary paragraph of one or two lines (what's in flight, the next step), a blank
+line, then the detail: how far the work got, the thread of thought and why, known gaps and caveats that aren't items,
+and your notes in your words. The detail is as long as later context needs; open items aren't repeated there (Todo,
+Questions and Follow-ups hold them). `/devlog:status` and the status pane show only the summary; ask for more ("more
+detail", "where was I exactly") and the assistant answers from the detail. The assistant keeps it current as work is
+done (a delegated result, a decision, an item closed, a change of thread), quietly and without a sync;
+`/devlog:park` and `/devlog:checkpoint` rewrite it whole and sync.
 
 ### Importing an existing document
 

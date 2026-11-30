@@ -40,9 +40,9 @@
 #                            files older than 30 days
 #   status [--session=ID] [--key KEY | KEY | all]
 #                            read-only view for /devlog:status, in final form: repo-state, then the ticket (Where I
-#                            am, open items, review rollups, and a Design summary when it has spec/) and the open
-#                            inbox count; or, for all, one line per ticket with open counts (done tickets on one
-#                            `Done:` line per workspace) plus open inbox items. No KEY: the session's current ticket (see `current`), else the repo's;
+#                            am's summary paragraph, open items, review rollups, and a Design summary when it has
+#                            spec/) and the open inbox count; or, for all, one line per ticket with open counts
+#                            (done tickets on one `Done:` line per workspace) plus open inbox items. No KEY: the session's current ticket (see `current`), else the repo's;
 #                            either, or --key KEY, is marked as the current ticket (adds repo-state's branch warning)
 #   status --paths [--session=ID]
 #                            one line: workspaces, scratch, inbox and the current ticket (the session's, else the
@@ -848,8 +848,9 @@ cmd_resume() {
 # Status: the /devlog:status view, rendered in final form (markdown). Read-only: no sync, no network, no writes.
 # Always exits 0, since a failing command aborts a skill's injected context.
 
-# One ticket.md: title, status, Where I am verbatim, open items by section (checkbox dropped, continuation lines
-# kept), review rollup lines. Checked items and empty sections are left out.
+# One ticket.md: title, status, the summary of Where I am (its first paragraph; the detail after the first blank
+# line is left to the assistant, on request), open items by section (checkbox dropped, continuation lines kept),
+# review rollup lines. Checked items and empty sections are left out.
 render_ticket() { # FILE WORKSPACE-LABEL
   awk -v ws="$2" -v key="$3" '
     function flush() { if (body != "") out = out "\n### " sec "\n" body; body = "" }
@@ -858,8 +859,8 @@ render_ticket() { # FILE WORKSPACE-LABEL
     /^## / { flush(); sec = substr($0, 4); isopen = 0; next }
     sec == "" { next }
     sec == "Where I am" {
-      if ($0 ~ /^<!--.*-->$/) next
-      if (NF) { for (; pending > 0; pending--) body = body "\n"; body = body $0 "\n" } else if (body != "") pending++
+      if ($0 ~ /^<!--.*-->$/ || wdone) next
+      if (NF) body = body $0 "\n"; else if (body != "") wdone = 1
       next
     }
     sec == "Reviews" { if (/^- /) body = body $0 "\n"; next }

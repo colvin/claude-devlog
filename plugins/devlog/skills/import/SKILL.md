@@ -27,8 +27,9 @@ the status parts and mention `/devlog:design` for the design content.
    workspace it's in. Note its sync lines. Read that workspace's `README.md` (`devlog.sh dir --key <KEY>`) before
    writing anything.
 3. Read the document and sort its content:
-   - **Where I am**: 3–8 lines on the current state and the next thing in progress, from the document only. Don't
-     invent intent.
+   - **Where I am**: a 1–2 line summary paragraph (the current state and the next thing in progress), a blank line,
+     then the detail the document gives on them, from the document only. Don't invent intent, and don't repeat the
+     items sorted below.
    - Open tasks → Todo. Open questions → Questions, with `(ask: <person>)` when the document names one. Deferred or
      later work → Follow-ups. Speculative notes → Ideas. One line each, in the document's words where possible.
    - Completed work: no items; it is summarised in the log entry (step 7).

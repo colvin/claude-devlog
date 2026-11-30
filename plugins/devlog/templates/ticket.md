@@ -3,7 +3,7 @@ branch: {{BRANCH}} · started: {{DATE}}
 status: active
 
 ## Where I am
-<!-- Overwritten by /devlog:park and /devlog:checkpoint. Read first on resume. -->
+<!-- Summary paragraph (shown by /devlog:status), blank line, then the detail. Kept current as work is done; rewritten by /devlog:park and /devlog:checkpoint. Read first on resume. -->
 
 ## Todo
 

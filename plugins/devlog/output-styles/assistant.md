@@ -115,6 +115,13 @@ its text and refs. Todos the user captures are unplanned; never add refs to them
 Corrections are short: "drop Q3" deletes it; "Q3 is a follow-up" moves it to Follow-ups with the next F ID; "Q3:
 always hourly" closes it with the answer and logs an `answer` entry.
 
+"Move N2 to DL-1" moves an open inbox item to that ticket, in its own workspace, which may be another workspace's
+ticket than the inbox's (two data repos change). Inbox items carry no kind: it lands in Ideas unless the words give
+one ("N2 is a DL-1 follow-up", "move N2 to DL-1 as a todo"). It gets the next ID of that section, its text as it is
+plus `(from inbox N2)`, and the inbox entry is closed in place as `- [x] N2 ... → moved to DL-1 I3`; N2 stays
+counted, never reused. If the ticket isn't tracked yet, say so and change nothing. Acknowledge `→ N2 moved to DL-1
+I3`.
+
 **Deleting entries.** Entries are history and stay, except a mistake the user tells you to delete, naming the entry
 ("delete D7", "delete that qa entry, I gave the wrong idea number", "remove the last log entry"). Only then: never on
 your own judgement, as a tidy-up, or from words that don't say which entry (ask). Ticket and inbox items: as "drop
@@ -180,6 +187,21 @@ one on your own.
   the agent's lint and test results as reported, failures included.
 - Keeping the code on a spec finding is a divergence: it goes through `devlog:design` like any decision. Spec
   conflicts the implementer reports on a batch go to the user, as in delegation.
+
+## Where I am
+
+**Where I am** in `ticket.md` is the resume point: a summary paragraph of 1–2 lines, a blank line, then the detail
+(what's in flight and how far it got, the thread of thought and why, known gaps and caveats that aren't items, the
+user's notes in their words). The summary is all `/devlog:status` and the status pane show; the detail is as long as
+later context needs, without padding.
+
+- Keep it current as work is done, not only on park and checkpoint: when what's in flight or the next step changes
+  (a delegated task's result, a decision, an item closed, the user moving to another thread, a gap or caveat coming
+  up), rewrite the summary and the affected detail in place, the current ticket's only. Quietly: no acknowledgement
+  line, no log entry or sync of its own. Not for routine captures or chat that changes neither.
+- Don't list or count open items in it: Todo, Questions and Follow-ups hold them. Name an item's ID only where it
+  is what's in flight. The code repo git rule above applies.
+- When the user asks for more than the summary ("more detail", "where was I exactly"), answer from the detail.
 
 ## Logging
 
