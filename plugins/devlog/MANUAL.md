@@ -96,7 +96,7 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 
 | Command | Does | Changes files |
 |---|---|---|
-| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, resume point, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket, recorded in scratch under the session ID (`session-<id>.ticket`) so `/devlog:status` shows it. On a done ticket, shows it and asks whether to reopen it; if not, it doesn't become current. | Creates the ticket on first use; sets `active`; fills in an empty `branch:`; reopening logs a `note` entry |
+| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, the resume point's summary, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket, recorded in scratch under the session ID (`session-<id>.ticket`) so `/devlog:status` shows it. On a done ticket, shows it and asks whether to reopen it; if not, it doesn't become current. | Creates the ticket on first use; sets `active`; fills in an empty `branch:`; reopening logs a `note` entry |
 | `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
 | `/devlog:design [KEY] [path \| sync [scope] \| accept \| plan \| delete <entry> \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, compare the spec with the code (`sync`, optionally limited to a section or topic) and record the divergences you keep, mark the spec accepted (`accept`), turn it into implementation tasks in Todo (`plan`), delete a mistaken `D`, `V` or qa entry on your word (`delete`), or (no argument) show its outline, status, latest decisions, open questions, open findings and planned item counts. After every design change, proposes matching changes to the planned tasks. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); planned Todo items are written only when you accept them in the dialog; logs `spec` / `decision` / `plan` entries (a delete, a `note`); syncs after seeding, merging or planning |
@@ -245,10 +245,12 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
 **Where I am** in `ticket.md` is a summary paragraph of one or two lines (what's in flight, the next step), a blank
 line, then the detail: how far the work got, the thread of thought and why, known gaps and caveats that aren't items,
 and your notes in your words. The detail is as long as later context needs; open items aren't repeated there (Todo,
-Questions and Follow-ups hold them). `/devlog:status` and the status pane show only the summary; ask for more ("more
-detail", "where was I exactly") and the assistant answers from the detail. The assistant keeps it current as work is
-done (a delegated result, a decision, an item closed, a change of thread), quietly and without a sync;
-`/devlog:park` and `/devlog:checkpoint` rewrite it whole and sync.
+Questions and Follow-ups hold them). An open decision (options being weighed, a call waiting on you or someone else)
+is recorded as a Question item rather than prose there, so status shows it with the other items. `/devlog:ticket`,
+`/devlog:status` and the status pane show only the summary; ask for more ("more detail", "where was I exactly") and
+the assistant answers from the detail. The assistant keeps it current as work is done (a delegated result, a
+decision, an item closed, a change of thread), quietly and without a sync; `/devlog:park` and `/devlog:checkpoint`
+rewrite it whole and sync.
 
 ### Importing an existing document
 

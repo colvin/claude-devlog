@@ -35,7 +35,7 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
 7. Read `ticket.md` and show the user, compactly:
    - the ticket title, its workspace (when there is more than one), the sync lines, and the `repo-state` lines
      verbatim (any warning included)
-   - **Where I am**, verbatim
+   - the summary paragraph of **Where I am** (up to its first blank line), verbatim; not the detail after it
    - open items grouped by section (IDs and text only; omit empty sections)
    - review rollup lines (under `## Reviews`) verbatim, if any
    This ticket is now the current ticket for the session; captures go to it. (A done ticket: also show its `status:`

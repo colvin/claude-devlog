@@ -93,9 +93,9 @@ N2)`; the inbox entry is closed in place, `- [x] N2 ... → moved to DL-1 I3`.
 
 The `## Where I am` section of `ticket.md` is the resume point: a summary paragraph of 1–2 lines (what's in flight,
 the next step), a blank line, then the detail (how far it got, the thread of thought and why, gaps and caveats that
-aren't items, the user's notes). Open items are never repeated there. `/devlog:status` and the status pane show the
-summary paragraph only. The assistant keeps it current as work is done; `/devlog:park` and `/devlog:checkpoint`
-rewrite it.
+aren't items, the user's notes). Open items are never repeated there, and open decisions are Question items, not
+prose there. `/devlog:ticket`, `/devlog:status` and the status pane show the summary paragraph only. The assistant
+keeps it current as work is done; `/devlog:park` and `/devlog:checkpoint` rewrite it.
 
 The `## Reviews` section of `ticket.md` holds one rollup line per review, not items (see [Reviews](#reviews)).
 

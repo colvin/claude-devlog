@@ -57,7 +57,7 @@ the status parts and mention `/devlog:design` for the design content.
 9. Run `devlog.sh sync "<KEY>: import"`.
 10. Read `ticket.md` and show the user, compactly:
     - the ticket title, its workspace (when there is more than one), and the sync lines from step 9
-    - **Where I am**, verbatim
+    - the summary paragraph of **Where I am** (up to its first blank line), verbatim; not the detail after it
     - open items grouped by section (IDs and text only; omit empty sections)
     - review rollup lines, if any
     - **Not carried over**: each piece left out, a few words each, and why (unclear, already present). Omit if none.

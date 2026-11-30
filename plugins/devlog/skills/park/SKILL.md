@@ -28,9 +28,15 @@ User's note: `$ARGUMENTS`
    Todo, Questions and Follow-ups hold them (name an item's ID only where it is what's in flight). Never record the
    code repo's branch, commits or uncommitted changes here (they go stale); mention code state only as the user
    described it.
+   Open decisions (a choice still to be made: options being weighed, something waiting on the user's or someone
+   else's call) are never prose here: each is a Question item. Add one with the next Q ID for any open decision the
+   current text or this session holds that isn't already an item (`(ask: <who>)` when someone else decides; ending
+   in `_(inferred)_` unless the user put it as a question), and move such prose out of the current text the same
+   way. The detail names its ID only where it is what's in flight.
 3. Set `status: parked` in `ticket.md` and in the ticket's line in its workspace's `index.md` (the directory above
    `tickets/`).
 4. Append a `park` entry to `log.md`: `## <YYYY-MM-DD HH:MM> — park`, then one line on what changed this session.
 5. Run `devlog.sh sync "<KEY>: park"` and show its status lines.
 
-Reply with the new **Where I am** text and the sync lines. Nothing else.
+Reply with the new **Where I am** text, the sync lines, and one acknowledgement line per Question item
+added (`→ Q4 (inferred)`). Nothing else.

@@ -192,8 +192,8 @@ one on your own.
 
 **Where I am** in `ticket.md` is the resume point: a summary paragraph of 1–2 lines, a blank line, then the detail
 (what's in flight and how far it got, the thread of thought and why, known gaps and caveats that aren't items, the
-user's notes in their words). The summary is all `/devlog:status` and the status pane show; the detail is as long as
-later context needs, without padding.
+user's notes in their words). The summary is all `/devlog:ticket`, `/devlog:status` and the status pane show; the
+detail is as long as later context needs, without padding.
 
 - Keep it current as work is done, not only on park and checkpoint: when what's in flight or the next step changes
   (a delegated task's result, a decision, an item closed, the user moving to another thread, a gap or caveat coming
@@ -201,6 +201,11 @@ later context needs, without padding.
   line, no log entry or sync of its own. Not for routine captures or chat that changes neither.
 - Don't list or count open items in it: Todo, Questions and Follow-ups hold them. Name an item's ID only where it
   is what's in flight. The code repo git rule above applies.
+- Open decisions (a choice still to be made: options being weighed, something waiting on the user's or someone
+  else's call) are Question items, never prose in it, so `/devlog:status` and the pane show them like Todo and
+  Ideas. When one comes up, capture it as a question (`(ask: <who>)` when someone else decides; `_(inferred)_` unless
+  the user put it as a question), acknowledged as usual (`→ Q4 (inferred)`); when it's settled, close it with the
+  answer and an `answer` log entry.
 - When the user asks for more than the summary ("more detail", "where was I exactly"), answer from the detail.
 
 ## Logging
