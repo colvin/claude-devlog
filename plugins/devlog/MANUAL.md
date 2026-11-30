@@ -501,8 +501,10 @@ opinion. Last comes the batch synopsis: how many findings are queued, which file
 interactions between them (same function, order dependence, one fix covering another). A dialog then asks how to
 resolve it: **Accept** applies the recommendation, **Dismiss** dismisses it (a note becomes the reason), and the
 free-text choice takes anything else in plain words, including a question (answered, then the dialog again).
-Cancelling the dialog stops stepping. The same plain words work in the conversation, or by ID at any time without
-a dialog:
+Cancelling the dialog stops stepping. Each finding is read fresh with `devlog.sh review-next`, which prints it with
+a short protocol card (presentation as reply text first, then the dialog, never one without the other), so every
+finding gets the same treatment however long the review runs. The same plain words work in the conversation, or by
+ID at any time without a dialog:
 
 | You say | Status |
 |---|---|
@@ -760,7 +762,7 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. `/devlog:enable` and `/devlog:disable` switch it per project. |
 | Agents | `agents/*.md` | The architect (`architect.md`, `devlog:architect`) owns each ticket's design spec; spawned by `/devlog:design`, `/devlog:ask` and `/devlog:review`. The implementer (`implementer.md`) makes code changes, spawned by `/devlog:delegate` and `/devlog:review implement`; the analyst (`analyst.md`) investigates read-only, spawned by `/devlog:delegate`. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
-| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`), the persona switch (`output-style`). Bash 3.2+, BSD or GNU tools, and `jq` (required: `output-style` edits settings with it, and the SessionStart hook reads its input with it). |
+| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`), the next review finding to step through (`review-next`), the persona switch (`output-style`). Bash 3.2+, BSD or GNU tools, and `jq` (required: `output-style` edits settings with it, and the SessionStart hook reads its input with it). |
 | Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. |
 | Status pane | `hooks/pane.tsx` (named under `modules` in `hooks/hooks.json`) | A hooks module that runs `devlog.sh status --session=<id>` from the plugin's own folder and draws the result in a pane; `/devlog-pane` toggles it. See [Status pane](#status-pane). |
 | Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |

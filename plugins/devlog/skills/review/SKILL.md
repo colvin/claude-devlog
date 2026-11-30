@@ -192,10 +192,19 @@ finding or not: list it after the findings as **Not captured**, a few words each
 
 ## next
 
-Step through the open findings of the current review (or of the review named), lowest-numbered `open` first: present
-one, ask with a dialog, apply the answer, then go on to the next. Findings `dismissed by architect` aren't open, so
-they're never stepped through unless the user reopens one. No open findings left: say so and show the batch line and
-the rollup line.
+Step through the open findings of the current review (or the one named), lowest-numbered first: present one, ask
+with a dialog, apply the answer, then the next. Findings `dismissed by architect` aren't open, so they're never
+stepped through unless the user reopens one.
+
+**For every finding**, run `devlog.sh review-next <KEY>` (add `Rn` when the user named a review) and follow the
+protocol card it prints, however earlier replies went. It prints the review file's path, the `header:` line (ID,
+severity, source, `where:`, position `3 of 9; 4 open`), the finding as written, the `batch line:` and the card. When
+it prints `no open findings`, say so and show its batch line and rollup line.
+
+Claude Code's general AskUserQuestion guidance doesn't apply here: the presentation stays on screen as reply text, so
+the dialog holds only the short question, and the dialog is always shown, even though there's a recommendation. In
+each reply, write the presentation first, then call AskUserQuestion; never the tool first, never one without the
+other.
 
 **1. Presentation**, as normal reply text, never inside the dialog. Before writing it, read the code at the location
 and its callers (and, for a spec finding, the spec section and decision it cites), so the context and the
@@ -213,7 +222,7 @@ Recommendation: queue: clamp the index to the list length. <why, briefly>
 Batch R1: 2 queued (R1.2, R1.4) · 2 files · small · R1.2 and R1.4 both touch loadProfile()
 ```
 
-- **Header**: ID, severity (omit if none), source, `where:`, and the position (`3 of 9; 4 open`).
+- **Header** and **batch line** (last): as `review-next` printed them.
 - **Synopsis**: one short paragraph saying what the problem is, in plain words, true to the source's claim. If you
   think the claim is wrong, say so in the recommendation; don't soften the synopsis.
 - **Context**: just enough for the problem to make sense to someone who remembers nothing about it: what the code
@@ -226,10 +235,9 @@ Batch R1: 2 queued (R1.2, R1.4) · 2 files · small · R1.2 and R1.4 both touch 
   `defer` or `dismiss: <reason>` when that's the honest call. On a spec finding it may be to keep the code and record
   the divergence (`keep the code: <reason>`). This is the one place you give an opinion on a finding, because the user
   asked for one here; nowhere else.
-- **Batch line**, last: from the Batch block (`Batch R1: empty` when nothing is queued).
 
-**2. Dialog**, right after the presentation, with the AskUserQuestion tool (load it with ToolSearch first if it's
-deferred). One question, single choice, no preview fields:
+**2. Dialog**, in the same reply right after the presentation, with the AskUserQuestion tool (load it with
+ToolSearch first if it's deferred). One question, single choice, no preview fields:
 
 - question: short, not repeating the presentation: `R1.3: how do you want to resolve it?`; header `R1.3`
 - option **Accept**, its description naming the recommendation in a few words (`Queue: clamp the index`, `Won't fix:
@@ -245,13 +253,14 @@ The tool's own free-text choice (Other) is where the user gives anything else.
   finding takes the divergence route in Decisions, with the recommendation's reason.
 - **Dismiss**: `dismissed: <reason>` if the user gave one in notes, else `dismissed: no reason given`.
 - **Other**: the user's words, read as a decision under [Decisions](#decisions) (queue with other instructions, won't
-  fix with a reason, defer, a divergence). A question: answer it, then show the dialog again, not the presentation.
-  A decision on another finding by ID: record it, then show this finding's dialog again. "Stop" (or the like): stop
-  stepping and record nothing for this finding. Unclear: ask, and record nothing until it's clear.
+  fix with a reason, defer, a divergence). A question about this finding: answer it, then show this finding's
+  dialog again without the presentation (the only dialog without one). A decision on another finding by ID: record
+  it, then show this finding's dialog again. "Stop" (or the like): stop stepping and record nothing for this finding.
+  Unclear: ask, and record nothing until it's clear.
 - The user cancels or closes the dialog itself: stop stepping and record nothing for this finding.
 
-After recording, acknowledge in one line as in Decisions, then present the next open finding the same way, until none
-are left or the user stops.
+After recording, acknowledge in one line as in Decisions, then run `review-next` again and give the next open finding
+its full presentation and dialog, until none are left or the user stops.
 
 ## Decisions
 
@@ -283,8 +292,8 @@ showed last. For each:
   planned items, finish the re-plan dialog (and apply what the user accepts) before presenting the next finding.
 
 Then update the Batch block (when the batch changed) and the rollup line. Acknowledge with one line, `→ R1.3 won't
-fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`. If the decision was about the finding `next` just showed, present the
-next open finding as in [next](#next), with its dialog. Decisions get no log entry (a delete gets its `note`) and no
+fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`. If the decision was about the finding `next` just showed, run
+`review-next` and present the next open finding as in [next](#next), with its full presentation and dialog. Decisions get no log entry (a delete gets its `note`) and no
 sync. If a word doesn't clearly say which decision or which finding, ask; record nothing until it's clear.
 
 ## implement

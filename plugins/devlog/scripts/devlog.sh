@@ -52,6 +52,10 @@
 #   status --paths [--session=ID]
 #                            one line: workspaces, scratch, inbox and the current ticket (the session's, else the
 #                            repo's)
+#   review-next [KEY] [Rn]   read-only, for /devlog:review next: the next open finding of review Rn (default: the
+#                            highest-numbered review with open or queued findings, else the highest) of KEY
+#                            (default: the repo's ticket), with its header line, batch line and the step-through
+#                            protocol card; with none open, says so with the batch and rollup lines
 #   output-style enable|disable [PROJECT-DIR]
 #                            set (enable) or remove (disable) "outputStyle": "devlog:assistant" in the project's
 #                            .claude/settings.local.json (default: $CLAUDE_PROJECT_DIR, else cwd), keeping its other
@@ -1157,6 +1161,105 @@ cmd_status() {
   return 0
 }
 
+# ---------------------------------------------------------------------------------------------------------------
+# Review step-through: /devlog:review next runs review-next for every finding, so the finding's data and a short
+# protocol card are fresh in context each turn, however long the review and after compaction. Read-only. Review file
+# format: templates/workspace/README.md ("Reviews").
+
+review_num() { local b; b=$(basename "$1"); b=${b#R}; printf '%s\n' "${b%%-*}"; }
+
+review_has_pending() { grep -qE '^status:[ 	]*(open|queued)([ 	:]|$)' "$1"; }
+
+# Print the first open finding of FILE (review RID) with its header, batch line and protocol card; or, with none
+# open, say so with the batch line and ROLLUP.
+render_review_next() { # FILE RID ROLLUP
+  awk -v rid="$2" -v rollup="$3" -v file="$1" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function batchline(   q, p, k, j, ids, nq, nfl, size, inter, a, out) {
+      q = bq; sub(/^queued:[ \t]*/, "", q)
+      k = split(q, p, " · "); ids = trim(p[1])
+      if (ids == "" || ids == "none") return "Batch " rid ": empty"
+      nq = split(ids, a, /,[ \t]*/); nfl = 0; size = ""
+      for (j = 2; j <= k; j++) {
+        if (p[j] ~ /^files:/) { sub(/^files:[ \t]*/, "", p[j]); if (trim(p[j]) != "") nfl = split(trim(p[j]), a, /,[ \t]*/) }
+        else if (p[j] ~ /^size:/) { size = p[j]; sub(/^size:[ \t]*/, "", size); sub(/[ \t(].*$/, "", size) }
+      }
+      inter = bi; sub(/^interactions:[ \t]*/, "", inter); inter = trim(inter)
+      out = "Batch " rid ": " nq " queued (" ids ")"
+      if (nfl) out = out " · " nfl (nfl == 1 ? " file" : " files")
+      if (size != "") out = out " · " size
+      if (inter != "") out = out " · " inter
+      return out
+    }
+    /^## / { sec = trim(substr($0, 4)); cur = 0; next }
+    sec == "Batch" { if ($0 ~ /^queued:/) bq = $0; else if ($0 ~ /^interactions:/) bi = $0; next }
+    sec == "Findings" && /^### / { cur = ++nf; body[nf] = $0 "\n"; id[nf] = $2; next }
+    cur {
+      body[cur] = body[cur] $0 "\n"
+      if ($0 ~ /^where:/ && wl[cur] == "") wl[cur] = $0
+      if ($0 ~ /^status:/) st[cur] = $0
+    }
+    END {
+      for (i = 1; i <= nf; i++) if (st[i] ~ /^status:[ \t]*open([ \t:]|$)/) { nopen++; if (!pick) pick = i }
+      printf "review: %s (%s)\n", rid, file
+      if (!pick) {
+        printf "%s: no open findings (%d finding%s)\n", rid, nf, (nf == 1 ? "" : "s")
+        printf "batch line: %s\n", batchline()
+        if (rollup != "") printf "rollup: %s\n", rollup
+        exit
+      }
+      f = id[pick]; w = wl[pick]; sub(/^where:[ \t]*/, "", w)
+      k = split(w, p, " · "); where = trim(p[1]); sev = src = ""
+      for (j = 2; j <= k; j++) {
+        if (p[j] ~ /^severity:/) { sev = p[j]; sub(/^severity:[ \t]*/, "", sev); sev = trim(sev) }
+        else if (p[j] ~ /^source:/) { src = p[j]; sub(/^source:[ \t]*/, "", src); src = trim(src) }
+      }
+      if (where == "") where = "unknown"
+      b = body[pick]; while (b ~ /\n\n$/) sub(/\n$/, "", b)
+      printf "header: %s%s%s · %s (%d of %d; %d open)\n\n", f, (sev != "" ? " · " sev : ""), (src != "" ? " · " src : ""), where, pick, nf, nopen
+      printf "%s\n", b
+      printf "batch line: %s\n\n", batchline()
+      printf "Protocol for %s (devlog:review next; follow it for this finding and every next one, whatever earlier replies did):\n", f
+      print "1. First read the code at the location and its callers (for a spec finding, also the spec section and D entry it cites)."
+      print "2. Write the presentation as reply text, in this order: the header line; a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
+      printf "3. Then, in the same reply and after that text, call AskUserQuestion: one question \"%s: how do you want to resolve it?\", header \"%s\", options Accept (the recommendation in a few words) and Dismiss (\"Not a real issue (reason optional, in notes)\").\n", f, f
+      print "4. Never put the presentation in the dialog, and never skip the dialog because you have a recommendation: the generic AskUserQuestion guidance does not apply here."
+      print "5. Re-ask without the presentation only after answering a question about this same finding; once it is decided, run review-next again, and the next finding gets the full presentation and dialog."
+    }
+  ' "$1"
+}
+
+cmd_review_next() {
+  local key="" rn="" tdir f n file="" best="" bestn=-1 hi="" hin=-1 rollup
+  while [ $# -gt 0 ]; do
+    if printf '%s\n' "$1" | grep -qxE "$KEY_RE"; then key=$(upper "$1")
+    elif printf '%s\n' "$1" | grep -qxE '[rR][0-9]+'; then rn=${1#?}
+    else echo "usage: devlog.sh review-next [KEY] [Rn]" >&2; return 2; fi
+    shift
+  done
+  [ -n "$key" ] || key=$(ticket_from_path "$PWD")
+  [ -n "$key" ] || { echo "No ticket key: name one (devlog.sh review-next KEY [Rn])."; return 1; }
+  tdir="$(ws_dir "$(ws_for_key "$key")")/tickets/$key"
+  [ -f "$tdir/ticket.md" ] || { echo "$key isn't tracked"; return 1; }
+  for f in "$tdir"/reviews/R[0-9]*-*.md; do
+    [ -f "$f" ] || continue
+    n=$(review_num "$f")
+    printf '%s\n' "$n" | grep -qxE '[0-9]+' || continue
+    if [ -n "$rn" ]; then [ "$n" -eq "$rn" ] && file="$f"; continue; fi
+    [ "$n" -gt "$hin" ] && { hin=$n; hi="$f"; }
+    review_has_pending "$f" && [ "$n" -gt "$bestn" ] && { bestn=$n; best="$f"; }
+  done
+  if [ -n "$rn" ]; then
+    [ -n "$file" ] || { echo "$key has no review R$rn"; return 1; }
+  else
+    file="${best:-$hi}"
+    [ -n "$file" ] || { echo "$key has no reviews"; return 1; }
+  fi
+  n=$(review_num "$file"); n=$((10#$n))
+  rollup=$(section "$tdir/ticket.md" Reviews | grep -E "^- R$n([ 	]|$)" | head -n 1)
+  render_review_next "$file" "R$n" "$rollup"
+}
+
 # Read the hook's JSON stdin (if any) and print a top-level string field (nothing if absent, not a string, or the
 # input isn't JSON).
 HOOK_INPUT=""
@@ -1190,6 +1293,7 @@ case "$cmd" in
   current) cmd_current "$@" ;;
   resume) cmd_resume "$@" ;;
   status) cmd_status "$@" ;;
+  review-next) cmd_review_next "$@" ;;
   output-style) cmd_output_style "$@" ;;
   hook-start) cmd_hook_start ;;
   *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2 ;;
