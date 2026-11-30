@@ -1,8 +1,13 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { fitPath, parse } from '../hooks/pane'
+
 const SAMPLE = [
-  'repo: dl-1-work @ abc1234 Fix it · 2 uncommitted',
+  'repo: colvin/claude-devlog',
+  'branch: dl-1-work',
+  'state: dirty (2 uncommitted) · ahead 1 of origin/dl-1-work',
+  'path: ~/src/work/clients/acme/claude-devlog',
   'warning: on branch main, ticket DL-1 is on dl-1-work',
   '',
   '## DL-1 — devlog development',
@@ -197,4 +202,41 @@ test('drawing a stale pane refreshes it', async ($, on) => {
   expect(runs.length).toBe(2)
   expect(await ui.find({ type: 'Text', text: /^repo:/ })).toBeDefined()
   await ui.unmount()
+})
+
+test('the header shows the repo (bold), branch, state and path, undimmed, the path cut to fit the pane', async ($, on) => {
+  const { clock } = engine(on)
+  await $.session.start(start)
+  await clock.settle()
+
+  const wide = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const repo = await wide.find({ type: 'Text', text: 'repo: colvin/claude-devlog' })
+  const branch = await wide.find({ type: 'Text', text: 'branch: dl-1-work' })
+  const state = await wide.find({ type: 'Text', text: /^state: dirty \(2 uncommitted\) · ahead 1/ })
+  const path = await wide.find({ type: 'Text', text: /^path:/ })
+  expect(path?.text).toBe('path: ~/src/work/clients/acme/claude-devlog')
+  // The repo line is bold; none of the header lines is dimmed.
+  expect(repo?.props.bold).toBe(true)
+  for (const line of [branch, state, path]) expect(line?.props.bold).toBeFalsy()
+  for (const line of [repo, branch, state, path]) expect(line?.props.dimColor).toBeFalsy()
+  await wide.unmount()
+
+  const narrow = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 30 } })
+  expect((await narrow.find({ type: 'Text', text: /^path:/ }))?.text).toBe('path: ~/s/w/c/a/claude-devlog')
+  await narrow.unmount()
+})
+
+test('a path is cut from the top down, only as far as it must be', () => {
+  const path = '~/src/work/clients/acme/claude-devlog'
+  expect(fitPath(path, 80)).toBe(path)
+  expect(fitPath(path, 30)).toBe('~/s/w/c/acme/claude-devlog')
+  expect(fitPath(path, 24)).toBe('~/s/w/c/a/claude-devlog')
+  expect(fitPath('/Users/me/.cache/devlog/repo', 16)).toBe('/U/m/.c/d/repo')
+  // The last element stays whole even when nothing else fits.
+  expect(fitPath('/a/very-long-repository-name', 10)).toBe('/a/very-long-repository-name')
+})
+
+test('header lines are read only above the first heading', () => {
+  const lines = parse(['path: /x/y', 'state: clean', '## DL-1', '### Where I am', 'path: not a header'].join('\n'))
+  expect(lines.map(line => line.kind)).toEqual(['path', 'repo', 'title', 'section', 'text'])
 })

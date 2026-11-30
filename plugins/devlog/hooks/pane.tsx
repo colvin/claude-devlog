@@ -89,17 +89,20 @@ async function isOpen($: EngineInterface): Promise<{ isOpen: boolean; isPlaced: 
 }
 
 type Line =
-  | { kind: 'repo' | 'warning' | 'title' | 'meta' | 'text' | 'note'; text: string }
+  | { kind: 'repo' | 'path' | 'warning' | 'title' | 'meta' | 'text' | 'note'; text: string }
   | { kind: 'section'; text: string; count: number }
   | { kind: 'item'; id: string; text: string }
 
 /** The status output as lines to draw: blank lines dropped, an item's
  *  continuation lines joined to it, each section heading with its item count
- *  (a capped list's `+N more` counted in). Design lines take `Q` (an open
- *  question, then its time) and `Open point` as their ids. */
+ *  (a capped list's `+N more` counted in). The repo synopsis's lines (`repo:`,
+ *  `branch:`, `state:`, `path:`) are read only above the first heading. Design
+ *  lines take `Q` (an open question, then its time) and `Open point` as their
+ *  ids. */
 export function parse(output: string): Line[] {
   const lines: Line[] = []
   let section: Extract<Line, { kind: 'section' }> | undefined
+  let header = true
   for (const raw of output.split('\n')) {
     const last = lines[lines.length - 1]
     if (raw.trim() === '') continue
@@ -107,13 +110,16 @@ export function parse(output: string): Line[] {
       last.text += ' ' + raw.trim()
       continue
     }
-    if (raw.startsWith('repo:')) lines.push({ kind: 'repo', text: raw })
+    if (header && /^(repo|branch|state):/.test(raw)) lines.push({ kind: 'repo', text: raw })
+    else if (header && raw.startsWith('path:')) lines.push({ kind: 'path', text: raw.slice(5).trim() })
     else if (raw.startsWith('warning:')) lines.push({ kind: 'warning', text: raw })
     else if (raw.startsWith('## ')) {
+      header = false
       section = undefined
       lines.push({ kind: 'title', text: raw.slice(3) })
     } else if (raw.startsWith('status:') && last?.kind === 'title') lines.push({ kind: 'meta', text: raw })
     else if (raw.startsWith('### ')) {
+      header = false
       section = { kind: 'section', text: raw.slice(4), count: 0 }
       lines.push(section)
     } else if (raw.startsWith('- ')) {
@@ -128,6 +134,20 @@ export function parse(output: string): Line[] {
     else lines.push({ kind: 'text', text: raw })
   }
   return lines
+}
+
+/** A path made to fit `width` columns: its higher-level elements, from the
+ *  top down, cut to one letter each (a dot-name keeps its dot) until it fits.
+ *  The last element is kept whole, so a path can still come out longer. */
+export function fitPath(path: string, width: number): string {
+  const parts = path.split('/')
+  let i = 0
+  while (parts.join('/').length > width && i < parts.length - 1) {
+    const part = parts[i] ?? ''
+    parts[i] = part.startsWith('.') ? part.slice(0, 2) : part.slice(0, 1)
+    i++
+  }
+  return parts.join('/')
 }
 
 export const register: Register = on => {
@@ -207,12 +227,15 @@ export const register: Register = on => {
     }
 
     const lines = parse(shown.text)
+    const columns = Number.isFinite(e.props.bodyColumns) ? Math.floor(e.props.bodyColumns) : Infinity
     return (
       <Box flexDirection="column">
         {lines.map((line, i) => {
           switch (line.kind) {
             case 'repo':
-              return <Text dimColor>{line.text}</Text>
+              return <Text bold={line.text.startsWith('repo:')}>{line.text}</Text>
+            case 'path':
+              return <Text>{`path: ${fitPath(line.text, columns - 'path: '.length)}`}</Text>
             case 'warning':
               return <Text color="warning">{line.text}</Text>
             case 'title':

@@ -129,6 +129,9 @@ turn ends, when it is drawn with a view older than 5 seconds, and when you show 
 
 - `/devlog-pane` hides or shows it. A hide (or closing the pane with its close mark) is remembered, so new sessions
   don't open it until you run `/devlog-pane` again.
+- Its header is the code repo synopsis (repository, branch, state, path; see
+  [Code repos are yours](#code-repos-are-yours)); a path too long for the pane has its higher-level directories cut to
+  one letter each, from the top down, until it fits.
 - The Design section's lines show as items, labelled `Q` (an open question, with its time), `Open point` or the
   finding's `V` ID; its heading count includes the lines past the cap (`+N more`).
 - Opened unasked at session start, it is placed only on a terminal of 144 columns or more (110 once you've opened it
@@ -743,9 +746,11 @@ the spec and reviews hold no branch names in prose, commit hashes, uncommitted f
 because those go stale. (The `branch:` header in `ticket.md` names the ticket's branch for the mismatch warning; it
 isn't state.) It never changes their git state (commit, push, pull, fetch, stash, reset, switch or create branches) or
 offers to, unless you ask. Read-only git (`status`, `diff`, `log`, `show`, `blame`) is fine whenever it helps, with
-the result shown in the conversation: `/devlog:ticket` and `/devlog:status` show a one-line synopsis (`devlog.sh
-repo-state`: branch, HEAD and subject, uncommitted file count, ahead/behind the upstream as of your last fetch; it
-never fetches) and a `warning:` line when the branch isn't the ticket's, `/devlog:review` reads the change it reviews,
+the result shown in the conversation: `/devlog:ticket` and `/devlog:status` show a short synopsis (`devlog.sh
+repo-state`, on lines: `repo:` the repository from the origin remote (owner/name; the directory name and `no origin`
+without one), `branch:` the branch name alone (`detached HEAD` when none), `state:` clean or dirty (uncommitted file
+count) and up to date, ahead or behind the upstream as of your last fetch, `path:` the repo's local path; it never
+fetches) and a `warning:` line when the branch isn't the ticket's, `/devlog:review` reads the change it reviews,
 and `/devlog:delegate` checks an agent's result against the diff. The architect reads code files but has no shell;
 the implementer edits files but never changes git state; the analyst changes nothing. devlog also reads the branch
 name and the `devlog.ticket` / `devlog.workspace` git config to find the ticket and inbox, and its own data repos

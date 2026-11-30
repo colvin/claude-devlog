@@ -25,8 +25,9 @@
 #                            the branch at path only if it is KEY's (see `ticket`); on an existing ticket, fills
 #                            in an empty `branch:` the same way
 #   repo-state [--key KEY] [path]
-#                            read-only synopsis of the code repo at path: branch, HEAD, uncommitted count,
-#                            ahead/behind upstream; with --key, warn if the branch isn't KEY's recorded branch
+#                            read-only synopsis of the code repo at path, on lines: repo (origin's owner/name),
+#                            branch name, state (clean/dirty, up to date/ahead/behind upstream), local path;
+#                            with --key, warn if the branch isn't KEY's recorded branch
 #   commit [MESSAGE]         commit all changes in every workspace
 #   sync [MESSAGE]           commit, then pull (rebase) and push each workspace that has an origin, when online
 #   resume [--nosync] [--key KEY] [path]
@@ -387,11 +388,14 @@ cmd_init_ticket() {
 }
 
 # Read-only synopsis of the code repo at path. Never fetches or writes refs, index or config
-# (GIT_OPTIONAL_LOCKS=0 stops `git status` refreshing the index). Ahead/behind is against the last fetch.
-#   repo: <branch> @ <short> <subject> · <n> uncommitted · ahead A, behind B of <upstream>
+# (GIT_OPTIONAL_LOCKS=0 stops `git status` refreshing the index). Up to date/ahead/behind is against the last fetch.
+#   repo: <origin's repo path, e.g. owner/name>      (no origin: <directory name> (no origin))
+#   branch: <branch name> | detached HEAD
+#   state: clean | dirty (<n> uncommitted) · up to date with <upstream> | ahead A, behind B of <upstream> | no upstream
+#   path: <repo's top-level directory, ~ for $HOME>
 #   warning: on branch X, ticket KEY is on Y        (with --key, when the ticket's recorded branch differs)
 cmd_repo_state() {
-  local path="$PWD" key="" branch head subject dirty up counts line file rec
+  local path="$PWD" key="" branch dirty up counts line file rec top url
   while [ $# -gt 0 ]; do
     case "$1" in
       --key) shift; key=$(upper "${1:-}") ;;
@@ -401,27 +405,55 @@ cmd_repo_state() {
   done
   cgit() { GIT_OPTIONAL_LOCKS=0 git -C "$path" "$@" 2>/dev/null; }
   if ! cgit rev-parse --git-dir >/dev/null; then echo "repo: not a git repo"; return 0; fi
-  branch=$(cgit symbolic-ref -q --short HEAD)
-  if head=$(cgit rev-parse -q --verify --short HEAD); then
-    subject=$(cgit log -1 --format=%s HEAD | awk '{ print (length($0) > 60) ? substr($0, 1, 57) "..." : $0 }')
-    line="repo: ${branch:-detached HEAD} @ $head $subject"
+  top=$(cgit rev-parse --show-toplevel) || top=$(cd "$path" 2>/dev/null && pwd) || top="$path"
+  if url=$(cgit remote get-url origin) && [ -n "$url" ]; then
+    echo "repo: $(origin_name "$url")"
   else
-    line="repo: ${branch:-detached HEAD}, no commits yet"
+    echo "repo: ${top##*/} (no origin)"
   fi
+  branch=$(cgit symbolic-ref -q --short HEAD)
+  echo "branch: ${branch:-detached HEAD}"
   dirty=$(cgit status --porcelain | grep -c . || true)
-  line="$line · $dirty uncommitted"
-  if [ -n "$branch" ] && up=$(cgit rev-parse --abbrev-ref '@{upstream}') &&
-    counts=$(cgit rev-list --left-right --count "HEAD...@{upstream}"); then
-    set -- $counts
-    line="$line · ahead $1, behind $2 of $up"
+  if [ "$dirty" -eq 0 ] 2>/dev/null; then line="state: clean"; else line="state: dirty ($dirty uncommitted)"; fi
+  if [ -n "$branch" ]; then
+    if up=$(cgit rev-parse --abbrev-ref '@{upstream}'); then
+      if counts=$(cgit rev-list --left-right --count "HEAD...@{upstream}"); then
+        set -- $counts
+        if [ "$1" -eq 0 ] && [ "$2" -eq 0 ]; then line="$line · up to date with $up"
+        elif [ "$2" -eq 0 ]; then line="$line · ahead $1 of $up"
+        elif [ "$1" -eq 0 ]; then line="$line · behind $2 of $up"
+        else line="$line · ahead $1, behind $2 of $up"
+        fi
+      fi
+    else
+      line="$line · no upstream"
+    fi
   fi
   echo "$line"
+  case "$top" in
+    "$HOME") top="~" ;;
+    "$HOME"/*) top="~${top#"$HOME"}" ;;
+  esac
+  echo "path: $top"
   [ -n "$key" ] || return 0
   file="$(ws_dir "$(ws_for_key "$key")")/tickets/$key/ticket.md"
   rec=$(recorded_branch "$file")
   [ -n "$rec" ] && [ "$rec" != "$branch" ] &&
     echo "warning: on ${branch:+branch }${branch:-detached HEAD}, ticket $key is on $rec"
   return 0
+}
+
+# The repository an origin URL names: its path on the host (owner/name), or a local remote's directory name.
+#   git@github.com:owner/name.git, https://github.com/owner/name, ssh://git@host:22/owner/name.git -> owner/name
+origin_name() {
+  local u="${1%/}"
+  u="${u%.git}"
+  case "$u" in
+    file://* | /* | .* | [A-Za-z]:[\\/]*) u="${u##*/}" ;;
+    *://*) u="${u#*://}"; u="${u#*/}" ;;
+    *:*) u="${u#*:}" ;;
+  esac
+  printf '%s\n' "${u#/}"
 }
 
 # ---------------------------------------------------------------------------------------------------------------
