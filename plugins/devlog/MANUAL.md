@@ -44,6 +44,9 @@ per machine; the config file is not synced.
    new session.
 2. Turn on the assistant persona: `/devlog:enable` (once per project; `/devlog:disable` turns it off). Without it the
    skills still work, but captures from conversation don't happen and Claude behaves like a normal coding assistant.
+   To have it on by default in every project, add `"outputStyle": "devlog:assistant"` to your user-level
+   `~/.claude/settings.json` yourself; the plugin doesn't set it. `/devlog:disable` can't turn off a user-level
+   setting: it only clears the project's own, and warns that the user-level one still applies.
 3. On a ticket branch (e.g. `ACME-5722-normalized-profiles`), run `/devlog:ticket`. The first time, it creates the
    ticket; after that, it shows where you left off.
 4. Work. Mention todos, questions and ideas as you go (see [Capturing items](#capturing-items)).
