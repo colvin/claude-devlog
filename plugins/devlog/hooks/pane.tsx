@@ -98,14 +98,23 @@ type Line =
  *  (a capped list's `+N more` counted in). The repo synopsis's lines (`repo:`,
  *  `branch:`, `state:`, `path:`) are read only above the first heading. Design
  *  lines take `Q` (an open question, then its time) and `Open point` as their
- *  ids. */
+ *  ids. The Follow-ups section is left out (/devlog:status still shows it). */
 export function parse(output: string): Line[] {
   const lines: Line[] = []
   let section: Extract<Line, { kind: 'section' }> | undefined
   let header = true
+  let skipping = false
   for (const raw of output.split('\n')) {
     const last = lines[lines.length - 1]
     if (raw.trim() === '') continue
+    if (skipping && (raw.startsWith('- ') || /^\s+\S/.test(raw) || /^\+\d+ more$/.test(raw))) continue
+    skipping = false
+    if (raw === '### Follow-ups') {
+      header = false
+      section = undefined
+      skipping = true
+      continue
+    }
     if (/^\s+\S/.test(raw) && last?.kind === 'item') {
       last.text += ' ' + raw.trim()
       continue

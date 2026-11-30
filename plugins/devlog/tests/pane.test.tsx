@@ -21,6 +21,16 @@ const SAMPLE = [
   '  with a continuation line',
   '- T6 Document paths',
   '',
+  '### Ideas',
+  '- I2 Colour the state line',
+  '',
+  '### Follow-ups',
+  '- F3 Tidy the usage text',
+  '  after the release',
+  '',
+  '### Reviews',
+  '- R1 code-review · 2 open',
+  '',
   '### Design',
   'spec: accepted 2026-11-23 · D6 · planned 3 open, 1 done',
   '- Q 2026-11-23 14:05 are intervals ever 15-minute?',
@@ -126,6 +136,29 @@ test('the design section draws its lines as items, counting the ones left out', 
   expect(await ui.find({ type: 'Text', text: 'V2 ' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '+4 more' })).toBeDefined()
   await ui.unmount()
+})
+
+test('the pane leaves out the Follow-ups section, keeping the sections around it', async ($, on) => {
+  const { clock } = engine(on)
+  await $.session.start(start)
+  await clock.settle()
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^Follow-ups/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Tidy the usage text/ })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: /^Ideas/ }))?.text).toBe('Ideas · 1')
+  expect((await ui.find({ type: 'Text', text: /^Reviews/ }))?.text).toBe('Reviews · 1')
+  await ui.unmount()
+})
+
+test('a Follow-ups section is dropped with its items, continuation lines and cap line', () => {
+  const lines = parse(
+    ['## DL-1', '### Ideas', '- I1 one', '### Follow-ups', '- F1 two', '  more of two', '+3 more', 'Inbox: 1 open'].join(
+      '\n',
+    ),
+  )
+  expect(lines.map(line => line.kind)).toEqual(['title', 'section', 'item', 'note'])
+  expect(lines[1]).toEqual({ kind: 'section', text: 'Ideas', count: 1 })
 })
 
 test("status runs the plugin's own script for the session's ticket, in the project directory", async ($, on) => {

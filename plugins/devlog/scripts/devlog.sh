@@ -867,10 +867,18 @@ cmd_resume() {
 
 # One ticket.md: title, status, the summary of Where I am (its first paragraph; the detail after the first blank
 # line is left to the assistant, on request), open items by section (checkbox dropped, continuation lines kept),
-# review rollup lines. Checked items and empty sections are left out.
+# review rollup lines. Checked items and empty sections are left out. Follow-ups are shown last among the item
+# sections: right after Ideas (else before Reviews, else at the end), whatever their place in ticket.md.
 render_ticket() { # FILE WORKSPACE-LABEL
   awk -v ws="$2" -v key="$3" '
-    function flush() { if (body != "") out = out "\n### " sec "\n" body; body = "" }
+    function putfu() { out = out fu; fu = "" }
+    function flush() {
+      if (sec == "Reviews") putfu()
+      if (sec == "Follow-ups") { if (body != "") fu = "\n### " sec "\n" body }
+      else if (body != "") out = out "\n### " sec "\n" body
+      if (sec == "Ideas") putfu()
+      body = ""
+    }
     NR == 1 { title = $0; sub(/^#[ \t]*[^ \t]+[ \t]*/, "", title); sub(/^—[ \t]*/, "", title); next }
     sec == "" && /^status:/ { st = $0; sub(/^status:[ \t]*/, "", st); next }
     /^## / { flush(); sec = substr($0, 4); isopen = 0; next }
@@ -886,7 +894,7 @@ render_ticket() { # FILE WORKSPACE-LABEL
     /^[ \t]+[^ \t]/ { if (isopen) body = body $0 "\n"; next }
     { isopen = 0 }
     END {
-      flush()
+      flush(); putfu()
       printf "## %s%s\nstatus: %s%s\n%s", key, (title != "" ? " — " title : ""), (st != "" ? st : "unknown"),
         (ws != "" ? " · workspace: " ws : ""), out
     }
