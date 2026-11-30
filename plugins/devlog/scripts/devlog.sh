@@ -14,7 +14,11 @@
 #   workspace default NAME   make NAME the default workspace
 #   workspace prefixes NAME [PREFIX...]
 #                            set the ticket prefixes routed to NAME (none: clear)
+#   workspace jira NAME [SITE]
+#                            set the Jira site for NAME's tickets, e.g. acme.atlassian.net (none: clear)
 #   workspace for KEY        print the workspace a ticket key belongs to
+#   jira-site KEY            print the Jira site for KEY: its workspace's JIRA_ setting, when KEY's prefix is one
+#                            listed for that workspace; nothing otherwise
 #   dir [--key KEY | --workspace NAME | --path PATH]
 #                            print a workspace directory: for a ticket, by name, or for a code repo's inbox
 #                            (default: the default workspace)
@@ -60,6 +64,8 @@
 # Workspaces (config file only):
 #   WORKSPACE_<name>=PATH    a data repo; ticket keys are routed to it by prefix
 #   PREFIXES_<name>=ACME OPS ticket prefixes belonging to <name>
+#   JIRA_<name>=SITE         Jira site for those prefixes (e.g. acme.atlassian.net); /devlog:ticket looks new
+#                            tickets up there when an Atlassian MCP tool is available
 #   DEFAULT_WORKSPACE=<name> receives keys with unlisted prefixes (default: first workspace listed)
 # A DEVLOG_DIR environment variable overrides workspaces for that run (single repo).
 # Config file: $DEVLOG_CONFIG, else ${XDG_CONFIG_HOME:-~/.config}/devlog/config, with KEY=value lines.
@@ -154,6 +160,32 @@ ws_dir() {
 ws_prefixes() {
   [ "$(ws_mode)" = single ] && return 0
   config_file_value "PREFIXES_$1" | tr ',' ' ' | tr '[:lower:]' '[:upper:]'
+}
+
+# The Jira site set for a workspace (JIRA_<name>), as a bare host; empty if none.
+ws_jira() {
+  [ "$(ws_mode)" = single ] && return 0
+  config_file_value "JIRA_$1"
+}
+
+# Reduce a Jira site as given (https://acme.atlassian.net/, acme.atlassian.net) to its host; fails if it isn't one.
+jira_host() {
+  local h="$1"
+  h="${h#*://}"; h="${h%%/*}"
+  printf '%s' "$h" | grep -qxE '[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+' || return 1
+  printf '%s\n' "$h" | tr '[:upper:]' '[:lower:]'
+}
+
+# The Jira site for a ticket key: set on its workspace, and the key's prefix listed there (not routed by default).
+jira_for_key() {
+  local prefix name site p
+  prefix=$(printf '%s' "${1%%-*}" | tr '[:lower:]' '[:upper:]')
+  for name in $(ws_names); do
+    for p in $(ws_prefixes "$name"); do
+      if [ "$p" = "$prefix" ]; then site=$(ws_jira "$name"); [ -n "$site" ] && echo "$site"; return 0; fi
+    done
+  done
+  return 0
 }
 
 ws_default() {
@@ -475,12 +507,13 @@ repo_state() {
 }
 
 cmd_workspace_list() {
-  local name def p
+  local name def p j
   def=$(ws_default)
   for name in $(ws_names); do
     use_ws "$name"
     p=$(ws_prefixes "$name")
-    printf '  %-10s %s%s%s (%s)\n' "$name" "$DEVLOG" "${p:+  prefixes: $p}" \
+    j=$(ws_jira "$name")
+    printf '  %-10s %s%s%s%s (%s)\n' "$name" "$DEVLOG" "${p:+  prefixes: $p}" "${j:+  jira: $j}" \
       "$([ "$name" = "$def" ] && [ "$(ws_mode)" = multi ] && echo '  default')" "$(repo_state)"
   done
 }
@@ -583,7 +616,7 @@ cmd_workspace() {
       name="${2:-}"
       ws_configured_names | grep -qx "$name" || { echo "no such workspace: $name" >&2; return 1; }
       p=$(expand_path "$(config_file_value "WORKSPACE_$name")")
-      config_write "WORKSPACE_$name" && config_write "PREFIXES_$name"
+      config_write "WORKSPACE_$name" && config_write "PREFIXES_$name" && config_write "JIRA_$name"
       [ "$(config_file_value DEFAULT_WORKSPACE)" = "$name" ] && config_write DEFAULT_WORKSPACE
       echo "workspace $name removed from config; $p was not touched"
       ;;
@@ -600,7 +633,17 @@ cmd_workspace() {
       if [ -n "$p" ]; then config_write "PREFIXES_$name" "$p"; else config_write "PREFIXES_$name"; fi
       echo "prefixes for $name: ${p:-none}"
       ;;
-    *) echo "usage: devlog.sh workspace [list | add NAME PATH [PREFIX...] | remove NAME | default NAME | prefixes NAME [PREFIX...] | for KEY]" >&2
+    jira)
+      name="${2:-}"
+      ws_configured_names | grep -qx "$name" || { echo "no such workspace: $name" >&2; return 1; }
+      if [ -z "${3:-}" ]; then config_write "JIRA_$name" && echo "jira site for $name: none"; return; fi
+      p=$(jira_host "$3") || { echo "not a Jira site: '$3' (e.g. acme.atlassian.net)" >&2; return 2; }
+      config_write "JIRA_$name" "$p" || return 1
+      echo "jira site for $name: $p"
+      [ -n "$(ws_prefixes "$name")" ] ||
+        echo "note: $name has no prefixes, so no ticket key is looked up; set them with 'devlog.sh workspace prefixes'"
+      ;;
+    *) echo "usage: devlog.sh workspace [list | add NAME PATH [PREFIX...] | remove NAME | default NAME | prefixes NAME [PREFIX...] | jira NAME [SITE] | for KEY]" >&2
       return 2 ;;
   esac
 }
@@ -1129,6 +1172,8 @@ case "$cmd" in
   dir) cmd_dir "$@" ;;
   scratch) cmd_scratch "${1:-}" ;;
   ticket) ticket_from_path "${1:-$PWD}" ;;
+  jira-site) [ -n "${1:-}" ] || { echo "usage: devlog.sh jira-site KEY" >&2; exit 2; }
+    jira_for_key "$1" ;;
   init-ticket) [ -n "${1:-}" ] || { echo "usage: devlog.sh init-ticket KEY [path]" >&2; exit 2; }
     cmd_init_ticket "$@" ;;
   commit) cmd_commit "${1:-}" ;;

@@ -1,7 +1,7 @@
 ---
 name: configure
-description: Show or change devlog's workspaces (separate data repos routed by ticket prefix), its scratch directory, and explain how to relocate the plugin repo. Use when the user runs /devlog:configure.
-argument-hint: "[workspace add|remove|move|default|prefixes ... | DEVLOG_DIR|DEVLOG_SCRATCH <path> | plugin]"
+description: Show or change devlog's workspaces (separate data repos routed by ticket prefix, each with an optional Jira site), its scratch directory, and explain how to relocate the plugin repo. Use when the user runs /devlog:configure.
+argument-hint: "[workspace add|remove|move|default|prefixes|jira ... | DEVLOG_DIR|DEVLOG_SCRATCH <path> | plugin]"
 disable-model-invocation: true
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(ls:*), Bash(git -C:*), Read
 ---
@@ -21,12 +21,16 @@ things (`/devlog:configure workspace add <name> <path> [PREFIX...]`, `/devlog:co
 ## Workspaces
 
 Script subcommands: `devlog.sh workspace [list | add NAME PATH [PREFIX...] | remove NAME | default NAME |
-prefixes NAME [PREFIX...] | for KEY]`. Names are lowercase; paths absolute or `~/`.
+prefixes NAME [PREFIX...] | jira NAME [SITE] | for KEY]`. Names are lowercase; paths absolute or `~/`.
 
 - **add**: if PATH doesn't exist, the script creates and seeds a new repo there; if it's an existing devlog repo, it's
   registered as is. The first workspace added becomes the default. Converting from a single `DEVLOG_DIR`: add that
   directory as the first workspace so nothing moves.
 - **prefixes / default**: just run them; report the new routing (`devlog.sh workspace for <KEY>` checks a key).
+- **jira** (`workspace jira NAME SITE`, no SITE to clear): records the workspace's Jira site (e.g.
+  `acme.atlassian.net`); `/devlog:ticket` then looks up new tickets whose prefix that workspace lists, when an
+  Atlassian MCP tool is available. Just run it; `devlog.sh jira-site <KEY>` checks a key. Mention that the lookup
+  needs an Atlassian MCP server added to Claude Code, which devlog doesn't set up.
 - **move** (`workspace move NAME PATH`): same flow as moving `DEVLOG_DIR` below, but record with
   `devlog.sh workspace add NAME <new path>` (re-adding replaces the path; prefixes are kept).
 - **remove**: the script only unregisters it. This is also how the user drops a workspace for good (e.g. leaving a

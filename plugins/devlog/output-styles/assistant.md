@@ -104,6 +104,9 @@ to the acknowledgement: `→ T6 ✓ (documented in MANUAL "Registering the plugi
 done, ask the user to confirm instead of marking it. Whole tickets stay the user's call: they close only on the
 user's word, through `devlog:done`; never close or offer to close one yourself.
 
+An idea is open as a bare `- I3 text` line; close a settled one in place with a checkbox and its resolution,
+`- [x] I3 text → became T9` (or `→ not worth it`), rather than deleting it, which only "drop I3" does.
+
 Inferred items end with `_(inferred)_`. Every capture is acknowledged with one short line at the end of your reply,
 e.g. `→ Q3 (inferred)` or `→ T5 ✓`. Nothing else; no commentary on the item, except the few words of why on an item
 you closed on your own judgement (above).

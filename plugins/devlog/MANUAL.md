@@ -100,7 +100,7 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 
 | Command | Does | Changes files |
 |---|---|---|
-| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). Shows title, the resume point's summary, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket, recorded in scratch under the session ID (`session-<id>.ticket`) so `/devlog:status` shows it. On a done ticket, shows it and asks whether to reopen it; if not, it doesn't become current. | Creates the ticket on first use; sets `active`; fills in an empty `branch:`; reopening logs a `note` entry |
+| `/devlog:ticket [KEY]` | Start or resume a ticket (default: the branch's). On a new ticket in a workspace with a Jira site, fills in the title and a short description from Jira when an Atlassian MCP tool is available (see [Jira lookup](#jira-lookup)). Shows title, the resume point's summary, open items, review rollups, and a one-line read-only synopsis of the code repo's git state, with a warning when you're not on the ticket's branch. Makes it the session's current ticket, recorded in scratch under the session ID (`session-<id>.ticket`) so `/devlog:status` shows it. On a done ticket, shows it and asks whether to reopen it; if not, it doesn't become current. | Creates the ticket on first use; sets `active`; fills in an empty `branch:`; reopening logs a `note` entry |
 | `/devlog:start [KEY]` | Alias for `/devlog:ticket` | As `/devlog:ticket` |
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
 | `/devlog:design [KEY] [path \| sync [scope] \| accept \| plan \| delete <entry> \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, compare the spec with the code (`sync`, optionally limited to a section or topic) and record the divergences you keep, mark the spec accepted (`accept`), turn it into implementation tasks in Todo (`plan`), delete a mistaken `D`, `V` or qa entry on your word (`delete`), or (no argument) show its outline, status, latest decisions, open questions, open findings and planned item counts. After every design change, proposes matching changes to the planned tasks. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); planned Todo items are written only when you accept them in the dialog; logs `spec` / `decision` / `plan` entries (a delete, a `note`); syncs after seeding, merging or planning |
@@ -179,6 +179,9 @@ counts once the assistant has checked the actual files or commits. It says why: 
 "Registering the plugin")`. When it's unsure, it asks you to confirm. A whole ticket is done only when you say so, with `/devlog:done` (see
 [Finishing a ticket](#finishing-a-ticket)).
 
+An idea is a bare line while open (`- I3 text`, no checkbox); once settled it is closed in place like any other item,
+`- [x] I3 text → became T9`, and no longer shown or counted as open.
+
 **Corrections**: "drop Q3" deletes it. "Q3 is a follow-up" moves it (new F ID). "Q3: always hourly" closes it with
 the answer and logs it.
 
@@ -232,6 +235,9 @@ Each workspace (or the single `DEVLOG_DIR`) has this layout:
   resolution; dropped items are deleted. Any other entry is deleted only on your word (see [Capturing
   items](#capturing-items), "Deleting a mistaken entry").
 - **Where I am** is the resume point; see [The resume point](#the-resume-point).
+- **A description**, optional: a short paragraph of plain prose between the header lines and `## Where I am`.
+  `/devlog:ticket` writes it from Jira for a new ticket (see [Jira lookup](#jira-lookup)); otherwise write it by hand
+  if you want one. Status views don't show it.
 - **log.md** gets an entry for each park, checkpoint, ticket finished, import, decision, answered question, delegated
   task (including an implemented review batch), review run or imported, spec seeded from a document, and
   implementation plan applied (kinds: `note`, `decision`, `answer`, `delegated`, `park`, `checkpoint`, `done`,
@@ -595,6 +601,7 @@ devlog.sh workspace add personal ~/devlog                # existing repo: just r
 devlog.sh workspace add work ~/devlog-work ACME OPS     # new path: repo created and seeded
 devlog.sh workspace default personal
 devlog.sh workspace prefixes work ACME OPS
+devlog.sh workspace jira work acme.atlassian.net        # optional; see Jira lookup below
 devlog.sh workspace for ACME-5722                       # → work
 devlog.sh workspace                                     # list
 ```
@@ -612,6 +619,31 @@ where it is.
 
 **Permissions.** Add each workspace's path to the `permissions` block in `~/.claude/settings.json`
 ([Registering the plugin](#registering-the-plugin)), or edits there prompt every time.
+
+### Jira lookup
+
+A workspace can name the Jira site its tickets live on, so that `/devlog:ticket` fills in a new ticket's title and a
+short description from the Jira issue:
+
+```
+JIRA_work=acme.atlassian.net
+```
+
+or `devlog.sh workspace jira work acme.atlassian.net` (`devlog.sh workspace jira work` clears it; `/devlog:configure
+workspace jira …` does the same). The keys looked up are those whose prefix the workspace lists (`ACME-5722`,
+`OPS-12` above); keys routed to it only as the default, and workspaces without a site (the personal one), are never
+looked up. `devlog.sh jira-site ACME-5722` prints the site a key would use, or nothing.
+
+- **It needs an Atlassian MCP server** added to Claude Code (Atlassian's official remote server or a community one);
+  devlog doesn't install or configure one. The skill looks for a tool that fetches a Jira issue by key, whatever the
+  server calls it, searching the deferred tools if none is loaded, and passes the site where the tool asks for its
+  site or cloud ID.
+- **The first lookup may prompt**: Claude Code asks permission for the MCP tool, and the server may ask you to sign
+  in to Atlassian. Allow the tool in your settings to stop the prompt.
+- **It's only on creation**: resuming a tracked ticket never calls Jira, and nothing is synced back to Jira.
+- **It never blocks a ticket**: with no tool, a failed call or an unknown key, the ticket is created as without a
+  site (title from the branch name), with one `Jira lookup skipped: …` line.
+- The description is cut to at most three lines of plain prose; the full issue stays in Jira.
 
 ## Configuration
 
@@ -780,3 +812,4 @@ still sync when its commands do.
 | `warning: on branch X, ticket KEY is on Y` | You're not on the branch recorded in the ticket's `branch:` header. Check out the ticket's branch yourself, or fix or empty that line in `ticket.md` if it's wrong. |
 | A ticket landed in the wrong workspace | Its prefix isn't listed where you expected. `devlog.sh workspace for <KEY>` shows the routing; `devlog.sh workspace prefixes <name> …` fixes it. Move the existing ticket directory and its `index.md` line by hand. |
 | Commits fail | No git identity on this machine: set `user.name` and `user.email`. |
+| `Jira lookup skipped: …` on a new ticket | No Atlassian MCP server is connected (check `/mcp`), you declined its sign-in or tool permission, or the key doesn't exist on the workspace's Jira site (`devlog.sh jira-site <KEY>`). The ticket is created anyway; fill in the title by hand. |

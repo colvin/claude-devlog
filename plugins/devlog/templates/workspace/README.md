@@ -53,8 +53,9 @@ Items in `ticket.md` carry a per-ticket ID by type, numbered upward and never re
 | I      | Ideas      | `- I3 text`                           |
 
 Items recorded from conversation rather than an explicit request end with `_(inferred)_`. Closed items stay in
-place, checked, with a short resolution: `- [x] Q2 ... → always hourly`. Dropped items are deleted (see [Deleting
-entries](#deleting-entries)).
+place, checked, with a short resolution: `- [x] Q2 ... → always hourly`. An idea has no checkbox while open and
+gets one when closed, staying in place like the others: `- [x] I3 ... → became T9`. Dropped items are deleted (see
+[Deleting entries](#deleting-entries)).
 
 ### Planned items
 
@@ -98,6 +99,10 @@ prose there. `/devlog:ticket`, `/devlog:status` and the status pane show the sum
 keeps it current as work is done; `/devlog:park` and `/devlog:checkpoint` rewrite it.
 
 The `## Reviews` section of `ticket.md` holds one rollup line per review, not items (see [Reviews](#reviews)).
+
+A ticket may have a short description: a paragraph of plain prose (no list items or headings) between the header
+lines and `## Where I am`, separated by blank lines. `/devlog:ticket` writes one from the Jira issue when it creates a
+ticket in a workspace with a Jira site set; edit or write it by hand otherwise. Status views don't show it.
 
 The `branch:` line in a `ticket.md` header is the ticket's code branch, or empty when it isn't known. Nothing here
 records a code repo's git state (commits, uncommitted changes), which would go stale; the plugin never changes code
