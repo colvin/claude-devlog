@@ -45,15 +45,16 @@
 #                            files older than 30 days
 #   status [--session=ID] [--key KEY | KEY | all]
 #                            read-only view for /devlog:status, in final form: repo-state, then the ticket (Where I
-#                            am's summary paragraph, open items, review rollups, and a Design summary when it has
-#                            spec/) and the open inbox count; or, for all, one line per ticket with open counts
+#                            am's summary paragraph, open items, open reviews' rollups, and a Design summary when it
+#                            has spec/) and the open inbox count; or, for all, one line per ticket with open counts
 #                            (done tickets on one `Done:` line per workspace) plus open inbox items. No KEY: the session's current ticket (see `current`), else the repo's;
 #                            either, or --key KEY, is marked as the current ticket (adds repo-state's branch warning)
 #   status --paths [--session=ID]
 #                            one line: workspaces, scratch, inbox and the current ticket (the session's, else the
 #                            repo's)
 #   review-next [KEY] [Rn]   read-only, for /devlog:review next: the next open finding of review Rn (default: the
-#                            highest-numbered review with open or queued findings, else the highest) of KEY
+#                            highest-numbered review not closed with open or queued findings, else the highest not
+#                            closed) of KEY
 #                            (default: the repo's ticket), with its header line, batch line and the step-through
 #                            protocol card; with none open, says so with the batch and rollup lines
 #   output-style enable|disable [PROJECT-DIR]
@@ -871,8 +872,9 @@ cmd_resume() {
 
 # One ticket.md: title, status, the summary of Where I am (its first paragraph; the detail after the first blank
 # line is left to the assistant, on request), open items by section (checkbox dropped, continuation lines kept),
-# review rollup lines. Checked items and empty sections are left out. Follow-ups are shown last among the item
-# sections: right after Ideas (else before Reviews, else at the end), whatever their place in ticket.md.
+# review rollup lines. Checked items, closed reviews' rollup lines (`- [x] R1 ...`) and empty sections are left
+# out. Follow-ups are shown last among the item sections: right after Ideas (else before Reviews, else at the end),
+# whatever their place in ticket.md.
 render_ticket() { # FILE WORKSPACE-LABEL
   awk -v ws="$2" -v key="$3" '
     function putfu() { out = out fu; fu = "" }
@@ -892,7 +894,7 @@ render_ticket() { # FILE WORKSPACE-LABEL
       if (NF) body = body $0 "\n"; else if (body != "") wdone = 1
       next
     }
-    sec == "Reviews" { if (/^- /) body = body $0 "\n"; next }
+    sec == "Reviews" { if (/^- / && !/^- \[[xX]\]/) body = body $0 "\n"; next }
     /^- \[[xX]\]/ { isopen = 0; next }
     /^- / { isopen = 1; line = $0; sub(/^- \[ \][ \t]*/, "- ", line); body = body line "\n"; next }
     /^[ \t]+[^ \t]/ { if (isopen) body = body $0 "\n"; next }
@@ -1170,6 +1172,9 @@ review_num() { local b; b=$(basename "$1"); b=${b#R}; printf '%s\n' "${b%%-*}"; 
 
 review_has_pending() { grep -qE '^status:[ 	]*(open|queued)([ 	:]|$)' "$1"; }
 
+# The review numbers closed in ticket.md FILE: rollup lines checked off, `- [x] R<n> ...`.
+review_closed() { section "$1" Reviews | sed -nE 's/^- \[[xX]\][ 	]+R([0-9]+)([ 	].*)?$/\1/p'; }
+
 # Print the first open finding of FILE (review RID) with its header, batch line and protocol card; or, with none
 # open, say so with the batch line and ROLLUP.
 render_review_next() { # FILE RID ROLLUP
@@ -1230,7 +1235,7 @@ render_review_next() { # FILE RID ROLLUP
 }
 
 cmd_review_next() {
-  local key="" rn="" tdir f n file="" best="" bestn=-1 hi="" hin=-1 rollup
+  local key="" rn="" tdir f n file="" best="" bestn=-1 hi="" hin=-1 rollup closed any=""
   while [ $# -gt 0 ]; do
     if printf '%s\n' "$1" | grep -qxE "$KEY_RE"; then key=$(upper "$1")
     elif printf '%s\n' "$1" | grep -qxE '[rR][0-9]+'; then rn=${1#?}
@@ -1241,11 +1246,14 @@ cmd_review_next() {
   [ -n "$key" ] || { echo "No ticket key: name one (devlog.sh review-next KEY [Rn])."; return 1; }
   tdir="$(ws_dir "$(ws_for_key "$key")")/tickets/$key"
   [ -f "$tdir/ticket.md" ] || { echo "$key isn't tracked"; return 1; }
+  closed=" $(review_closed "$tdir/ticket.md" | tr '\n' ' ')"
   for f in "$tdir"/reviews/R[0-9]*-*.md; do
     [ -f "$f" ] || continue
     n=$(review_num "$f")
     printf '%s\n' "$n" | grep -qxE '[0-9]+' || continue
     if [ -n "$rn" ]; then [ "$n" -eq "$rn" ] && file="$f"; continue; fi
+    any=1
+    case "$closed" in *" $((10#$n)) "*) continue ;; esac
     [ "$n" -gt "$hin" ] && { hin=$n; hi="$f"; }
     review_has_pending "$f" && [ "$n" -gt "$bestn" ] && { bestn=$n; best="$f"; }
   done
@@ -1253,10 +1261,10 @@ cmd_review_next() {
     [ -n "$file" ] || { echo "$key has no review R$rn"; return 1; }
   else
     file="${best:-$hi}"
-    [ -n "$file" ] || { echo "$key has no reviews"; return 1; }
+    [ -n "$file" ] || { echo "$key has no ${any:+open }reviews"; return 1; }
   fi
   n=$(review_num "$file"); n=$((10#$n))
-  rollup=$(section "$tdir/ticket.md" Reviews | grep -E "^- R$n([ 	]|$)" | head -n 1)
+  rollup=$(section "$tdir/ticket.md" Reviews | grep -E "^- (\[[ xX]\] )?R$n([ 	]|$)" | head -n 1)
   render_review_next "$file" "R$n" "$rollup"
 }
 

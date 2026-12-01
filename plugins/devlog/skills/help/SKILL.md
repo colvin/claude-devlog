@@ -1,6 +1,6 @@
 ---
 name: help
-description: Answer questions about the devlog plugin — what it does, its /devlog commands, capture rules, importing an existing status doc, the design spec and the architect agent (design, ask, sync, divergences, vetting, accepting the spec, the implementation plan and planned items, re-planning), delegating code work and investigations to the implementer and analyst agents (briefs, design context, spec conflicts), reviews (run or import, stepping through findings, batched fixes), the read-only code-repo synopsis and branch warning, file locations, workspaces and ticket prefixes, configuration, manual syncing across machines, how it works, troubleshooting. Use when the user runs /devlog:help or asks how devlog (or ticket tracking, parking, capture, specs, reviews, the devlog repo) works.
+description: Answer questions about the devlog plugin — what it does, its /devlog commands, capture rules, importing an existing status doc, the design spec and the architect agent (design, ask, sync, divergences, vetting, accepting the spec, the implementation plan and planned items, re-planning), delegating code work and investigations to the implementer and analyst agents (briefs, design context, spec conflicts), reviews (run or import, stepping through findings, batched fixes, closing a review), the read-only code-repo synopsis and branch warning, file locations, workspaces and ticket prefixes, configuration, manual syncing across machines, how it works, troubleshooting. Use when the user runs /devlog:help or asks how devlog (or ticket tracking, parking, capture, specs, reviews, the devlog repo) works.
 argument-hint: "[question]"
 allowed-tools: Read, Grep, Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh config:*)
 ---
@@ -38,7 +38,8 @@ Question: `$ARGUMENTS`
      items cite, and spec conflicts come to you.
    - **Reviews:** review. Then one line on the flow: `run` (code-review, plus a spec check) or `import` (PR, file,
      pasted text) → step through findings, each with a recommendation and an Accept / Dismiss dialog → queued ones
-     form a batch → `implement` has the implementer agent fix them (it never changes git state).
+     form a batch → `implement` has the implementer agent fix them (it never changes git state) → `close R1` once
+     you're done with a review takes it off the status views.
    - **Setup and sync:** enable, disable, sync, configure, help. Then one line: syncing is manual; commands sync, hooks never do, so
      sync (or park or checkpoint) before switching machines.
 4. One line pointing to manual sections by name for more: A typical day, Capturing items, The design spec, Delegating work, Reviews,

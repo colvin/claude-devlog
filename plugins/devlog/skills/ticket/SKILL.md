@@ -55,7 +55,7 @@ Requested ticket: `$ARGUMENTS` (empty means the current repo's ticket).
    - on a ticket created just now: its description, if step 4 wrote one, or the `Jira lookup skipped` line
    - the summary paragraph of **Where I am** (up to its first blank line), verbatim; not the detail after it
    - open items grouped by section (IDs and text only; omit empty sections)
-   - review rollup lines (under `## Reviews`) verbatim, if any
+   - review rollup lines (under `## Reviews`) verbatim, if any, leaving out closed ones (`- [x] R1 …`)
    This ticket is now the current ticket for the session; captures go to it. (A done ticket: also show its `status:`
    line, and it isn't current unless step 8 reopens it.)
 8. **Done ticket** (status `done …`): after showing it, ask with the AskUserQuestion tool (load it with ToolSearch

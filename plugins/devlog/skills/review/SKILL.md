@@ -1,7 +1,7 @@
 ---
 name: review
-description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss); implement the queued batch through devlog's implementer agent on the user's word. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, or gives a decision on a finding by its ID (R1.3).
-argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | next [Rn] | status [Rn] | implement [Rn] | Rn.m <decision>]"
+description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss); implement the queued batch through devlog's implementer agent on the user's word; close a whole review once it's dealt with, so its rollup line leaves the status views. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, close or reopen a review (R1), or gives a decision on a finding by its ID (R1.3).
+argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | next [Rn] | status [Rn] | implement [Rn] | close [Rn] [reason] | reopen Rn | Rn.m <decision>]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api --method GET:*), Read, Glob, Grep, Edit, Write, Skill, Agent, SendMessage, AskUserQuestion
 ---
 
@@ -27,13 +27,16 @@ changes code. Findings are not ticket items; only a deferred one becomes a follo
    `<KEY> isn't tracked` and stop. Reviews are in `<ticket dir>/reviews/`. The scratch directory comes from the
    session context, or else `devlog.sh scratch`. The code repo is the working directory. Use absolute paths for
    workspace files and never `cd` away from the code repo; edit `ticket.md` and review files with Edit and Write.
-3. **Mode**, from the first word of the argument: `run`, `import`, `next`, `status`, `implement`; a finding ID
-   (`R1.3`) followed by a decision is a **decision**; empty is **next**. Plain words map the same way ("go through
-   the review" → next, "implement the batch" → implement, "R1.3 won't fix, intentional" → decision).
+3. **Mode**, from the first word of the argument: `run`, `import`, `next`, `status`, `implement`, `close`; `reopen`
+   followed by a review ID (`R1`, no finding number) is **reopen** in [close](#close); a finding ID (`R1.3`)
+   followed by a decision is a **decision**; empty is **next**. Plain words map the same way ("go through the
+   review" → next, "implement the batch" → implement, "R1 is done, close it" → close, "R1.3 won't fix,
+   intentional" → decision).
 
-**The current review** is the one the user names (`R2`), else the highest-numbered review that still has open or
-queued findings, else the highest-numbered one. No reviews yet: say `<KEY> has no reviews` and stop (except in run
-and import).
+**The current review** is the one the user names (`R2`), else the highest-numbered review not closed that still has
+open or queued findings, else the highest-numbered one not closed. A closed review is current only when named. No
+reviews yet: say `<KEY> has no reviews` and stop (except in run and import); all of them closed: say `<KEY> has no
+open reviews` and stop (except in run, import and status).
 
 ## The review file
 
@@ -111,6 +114,15 @@ neither on the user's word nor from a batch report; it is always written as the 
 Kind is `code-review` (with the spec checked too: `code-review + spec`) or `import`. Counts in this order: findings,
 open, queued, implemented, fixed, won't fix, deferred, dismissed, dismissed by architect (`2 dismissed by
 architect`); omit zero counts except `open`.
+
+A **closed** review's rollup line is checked off in place and ends with when and why (see [close](#close)):
+
+```
+- [x] R1 code-review of current diff (2026-11-23): 9 findings · 0 open · 7 fixed · 2 won't fix → reviews/R1-2026-11-23-diff.md · closed 2026-12-01: PR merged
+```
+
+`/devlog:status`, the status pane and `/devlog:ticket` leave closed rollup lines out; the review file stays as it
+is. A closed review's rollup line is still rewritten on any change to it, keeping `[x]` and its `closed` part.
 
 ## run
 
@@ -369,10 +381,36 @@ say `Batch R<n> is empty` and stop.
    2 with the saved brief re-read from its file, a section `## Earlier attempt` with the previous report, and the
    user's answer, and say in one line that it started fresh.
 
+## close
+
+`close [Rn] [reason]`, only on the user's word ("close R1", "R1 is done, the PR merged"); never on your own or to
+tidy up. The review is the one named, else the current review. Closing dismisses the review as a whole from the
+status views; it decides nothing about its findings.
+
+1. **Already closed**: say `R<n> is already closed` and stop.
+2. **Findings still open or queued**: ask with the AskUserQuestion tool (load it with ToolSearch first if it's
+   deferred). One question, single choice, no preview fields: question `Close R<n> with <k> open and <q> queued
+   findings?` (omit a zero part), header `Close`, options **Close** (`They stay as they are in the review file`) and
+   **Cancel** (`Keep R<n> open`). Cancel, or a closed dialog: record nothing. Findings `implemented (unverified)`
+   don't hold a close back.
+3. **Close**: in `ticket.md`, turn the rollup line into `- [x] R<n> …` and append ` · closed <YYYY-MM-DD>: <reason>`
+   (` · closed <YYYY-MM-DD>` without a reason; never make one up). Findings' statuses and the review file are left
+   as they are. Append to `log.md` `## <YYYY-MM-DD HH:MM> — review`, then `R<n> closed: <reason>` (`R<n> closed`
+   without one), with `, <k> open and <q> queued findings left as they are` when there were any. No sync.
+4. Acknowledge in one line: `→ R<n> closed`.
+
+**Reopen** (`reopen R1`, "reopen review R1", only on the user's word): the reverse. Drop `[x] ` and the ` · closed …`
+part from the rollup line, append to `log.md` `## <YYYY-MM-DD HH:MM> — review`, then `R<n> reopened`, no sync, and
+acknowledge `→ R<n> reopened`. `reopen R1.3` reopens a finding (see [Decisions](#decisions)), not the review.
+
+A decision on a finding of a closed review, named by ID, is recorded as usual; the review stays closed. So does
+`next Rn` or `implement Rn` on a closed review the user names.
+
 ## status
 
-Read-only. `status`: every rollup line under `## Reviews`, then the current review's batch line. `status Rn`: that
-review's rollup line, its counts by source and by severity, and its Batch block.
+Read-only. `status`: every rollup line under `## Reviews` not closed, then one line `Closed: R1, R3` when any are,
+then the current review's batch line. `status Rn` (closed or not): that review's rollup line, its counts by source
+and by severity, and its Batch block.
 
 ## Reaching the architect
 

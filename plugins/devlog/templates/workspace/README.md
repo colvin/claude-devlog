@@ -257,8 +257,18 @@ left out:
 ```
 
 The kind is `code-review`, `code-review + spec` or `import`; the counts end with `dismissed` and `dismissed by
-architect`. In `log.md`, a `review` entry records a review run or
-imported, and a `delegated` entry records a batch implemented.
+architect`.
+
+A review the user is done with is closed: its rollup line is checked off in place and says when and why, and the
+review file stays as it is (its findings keep their statuses). Status views leave closed rollup lines out; reopening
+the review drops `[x]` and the `closed` part.
+
+```
+- [x] R1 code-review of current diff (2026-11-23): 9 findings · 0 open · 7 fixed · 2 won't fix → reviews/R1-2026-11-23-diff.md · closed 2026-12-01: PR merged
+```
+
+In `log.md`, a `review` entry records a review run or imported, closed or reopened, and a `delegated` entry records a
+batch implemented.
 
 ## Deleting entries
 

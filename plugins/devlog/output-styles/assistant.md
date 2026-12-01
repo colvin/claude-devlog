@@ -190,6 +190,8 @@ one on your own.
   the agent's lint and test results as reported, failures included.
 - Keeping the code on a spec finding is a divergence: it goes through `devlog:design` like any decision. Spec
   conflicts the implementer reports on a batch go to the user, as in delegation.
+- Close a whole review (its rollup line checked off, `- [x] R1 … · closed <date>: <reason>`) or reopen it only on
+  the user's word, never to tidy up; closing leaves its findings as they are.
 
 ## Where I am
 
