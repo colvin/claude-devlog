@@ -37,7 +37,7 @@ Question: `$ARGUMENTS`
      changes code (lint and tests, no git changes), the analyst investigates read-only; the brief quotes the spec the
      items cite, and spec conflicts come to you.
    - **Reviews:** review. Then one line on the flow: `run` (code-review, plus a spec check) or `import` (PR, file,
-     pasted text) → step through findings, each with a recommendation and an Accept / Dismiss dialog → queued ones
+     pasted text) → step through findings, each with a recommendation, decided in plain words → queued ones
      form a batch → `implement` has the implementer agent fix them (it never changes git state) → `close R1` once
      you're done with a review takes it off the status views.
    - **Setup and sync:** enable, disable, sync, configure, help. Then one line: syncing is manual; commands sync, hooks never do, so

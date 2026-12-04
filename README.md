@@ -32,9 +32,8 @@ plugins/devlog/
   agents/analyst.md                 read-only investigation and analysis (devlog:analyst)
   skills/                           ticket (alias start), import, design, ask, delegate (alias implement), review,
                                     park, checkpoint, done, status, capture, enable, disable, sync, configure, help
-  hooks/hooks.json                  SessionStart: resume context from local files (no sync); PreToolUse
-                                    (AskUserQuestion) and PostToolUse (Bash): review step-through protocol; names
-                                    the pane module
+  hooks/hooks.json                  SessionStart: resume context from local files (no sync); PostToolUse (Bash):
+                                    review step-through protocol card; names the pane module
   hooks/pane.tsx                    status pane beside the chat (hooks module; /devlog-pane toggles it)
   types/index.d.ts                  the pane module's state types
   tests/pane.test.tsx               the pane module's tests (claude plugin test plugins/devlog)

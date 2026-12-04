@@ -63,8 +63,6 @@
 #                            .claude/settings.local.json (default: $CLAUDE_PROJECT_DIR, else cwd), keeping its other
 #                            keys; disable warns when .claude/settings.json or ~/.claude/settings.json still sets one
 #   hook-start               SessionStart hook: resume from local files (no sync, no network)
-#   hook-pre-ask             PreToolUse hook on AskUserQuestion: refuse a review finding's dialog (R<n>.<m>) when the
-#                            transcript has no reply text presenting it since the last review-next
 #   hook-post-bash           PostToolUse hook on Bash: after review-next printed a finding, add its protocol card
 #                            to the session's context (additionalContext)
 #
@@ -1171,8 +1169,7 @@ cmd_status() {
 # ---------------------------------------------------------------------------------------------------------------
 # Review step-through: /devlog:review next runs review-next for every finding, so the finding's data and (from the
 # PostToolUse hook) a short protocol card are fresh in context each turn, however long the review and after
-# compaction; the PreToolUse hook on AskUserQuestion refuses a finding's dialog not preceded by its presentation.
-# Read-only. Review file format: templates/workspace/README.md ("Reviews").
+# compaction. Read-only. Review file format: templates/workspace/README.md ("Reviews").
 
 review_num() { local b; b=$(basename "$1"); b=${b#R}; printf '%s\n' "${b%%-*}"; }
 
@@ -1238,47 +1235,10 @@ render_review_next() { # FILE RID ROLLUP
 review_card() { # ID
   printf 'Protocol for %s (devlog:review next; follow it for this finding and every next one, whatever earlier replies did):\n' "$1"
   echo "1. First read the code at the location and its callers (for a spec finding, also the spec section and D entry it cites)."
-  echo "2. Write the presentation as reply text, in this order: the header line; a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
-  printf '3. Then, in the same reply and after that text, call AskUserQuestion: one question "%s: how do you want to resolve it?", header "%s", options Accept (the recommendation in a few words) and Dismiss ("Not a real issue (reason optional, in notes)"). A %s dialog with no reply text presenting %s since the last review-next is refused.\n' "$1" "$1" "$1" "$1"
-  echo "4. Never put the presentation in the dialog, and never skip the dialog because you have a recommendation: the generic AskUserQuestion guidance does not apply here."
-  echo "5. Re-ask without the presentation only after answering a question about this same finding; once it is decided, run review-next again, and the next finding gets the full presentation and dialog."
-}
-
-# Whether the transcript (JSONL) at FILE has assistant reply text naming ID since its last `devlog.sh review-next`
-# call: prints seen, missing, or none (no review-next among its last entries, or unreadable). Each content block is
-# its own transcript entry, so text written before a tool call precedes it in the file.
-review_presented() { # FILE ID
-  local out
-  out=$(tail -n 400 "$1" 2>/dev/null | jq -R -r -s --arg id "$2" '
-    ($id | gsub("\\."; "\\.")) as $re
-    | [split("\n")[] | fromjson? | select(type == "object" and .type == "assistant" and (.isSidechain | not))
-        | .message.content | arrays | .[] | objects] as $b
-    | ([range($b | length) | select($b[.].type == "tool_use" and $b[.].name == "Bash"
-        and (($b[.].input.command // "") | strings | test("devlog\\.sh\"?[ \t]+review-next")))] | last) as $i
-    | if $i == null then "none"
-      elif any($b[$i + 1:][]; .type == "text" and ((.text // "") | strings
-        | test("(?<![0-9A-Za-z])" + $re + "(?![0-9])"))) then "seen"
-      else "missing" end' 2>/dev/null)
-  printf '%s\n' "${out:-none}"
-}
-
-# PreToolUse hook on AskUserQuestion: refuse a finding's dialog (header or question `R<n>.<m>`) when no reply text
-# presenting that finding was written since the last review-next. Anything else, or anything unreadable, passes.
-cmd_hook_pre_ask() {
-  read_hook_input
-  have_jq || return 0
-  local id tp seen
-  id=$(printf '%s' "$HOOK_INPUT" | jq -r '[.tool_input.questions[]? | objects | (.header, .question) | strings
-    | capture("^(?<id>R[0-9]+\\.[0-9]+)(:|$)").id] | first // empty' 2>/dev/null)
-  [ -n "$id" ] || return 0
-  tp=$(hook_field transcript_path)
-  [ -n "$tp" ] && [ -f "$tp" ] || return 0
-  seen=$(review_presented "$tp" "$id")
-  # The transcript may lag the reply by a moment: look once more before refusing.
-  if [ "$seen" = missing ]; then sleep 1; seen=$(review_presented "$tp" "$id"); fi
-  [ "$seen" = missing ] || return 0
-  jq -n --arg r "Refused: devlog's review step-through presents each finding as reply text before its dialog, and no reply text presenting $id follows the last devlog.sh review-next. Write the presentation now as reply text (the header line; a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last), then call AskUserQuestion for $id again in the same reply. Never put the presentation in the dialog." \
-    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+  echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
+  echo "3. The terse style does not apply to the presentation: give enough detail to decide without remembering anything (what the code does there, the failure scenario, why the recommendation). One or two sentences is not sufficient."
+  printf '4. The presentation ends your turn: no dialog, no AskUserQuestion, no tool call after it. The user decides %s in plain words in their next message (accept, dismiss, queue, won'"'"'t fix, defer, a question).\n' "$1"
+  echo "5. A question about this finding: answer it and end the turn again, without re-presenting. Once it is decided, run review-next again, and the next finding gets the full presentation."
 }
 
 # PostToolUse hook on Bash: after a review-next call that printed a finding, add the protocol card for it to the
@@ -1367,7 +1327,6 @@ case "$cmd" in
   review-next) cmd_review_next "$@" ;;
   output-style) cmd_output_style "$@" ;;
   hook-start) cmd_hook_start ;;
-  hook-pre-ask) cmd_hook_pre_ask ;;
   hook-post-bash) cmd_hook_post_bash ;;
   *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2 ;;
 esac

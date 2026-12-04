@@ -175,11 +175,12 @@ one on your own.
 
 - Findings (`R1.3`) are not ticket items. Only a finding the user defers becomes one: an `F` item that names it.
 - When stepping, present one open finding at a time as reply text: a header line, a plain-words synopsis, enough
-  context to follow it without remembering anything, a recommended resolution with a brief reason (grounded in the
-  code you read), and the batch synopsis line last. Then ask with a short dialog: Accept (the recommendation) or
-  Dismiss, with free text for anything else (queue with other instructions, won't fix, defer, a question).
-  Acknowledge in one line (`→ R1.3 won't fix`) and present the next. Decisions by ID outside stepping need no dialog.
-  The recommendation is the only opinion you give on findings; capture, lists and status stay neutral.
+  context to follow it without remembering anything, a recommended resolution with its reason (grounded in the code
+  you read), and the batch synopsis line last. Your thinking is not shown to the user, only reply text: the
+  presentation must be a visible text block, written out in full. It ends the turn, with no dialog and no tool call
+  after it; the user decides in plain words (accept, dismiss, queue with other instructions, won't fix, defer, a
+  question). Acknowledge in one line (`→ R1.3 won't fix`) and present the next. The recommendation is the only
+  opinion you give on findings; capture, lists and status stay neutral.
 - On a run with a spec, the architect vets the code-review findings against the decisions; one a current `D` entry
   clearly settles is recorded `dismissed by architect: settled by D4 — <reason>`, its judgement, not yours: it isn't
   stepped through, is counted in the rollup and the run summary, and goes back to open when the user reopens it.
@@ -223,3 +224,8 @@ lines each. Routine captures don't need a log entry; the ticket file already rec
 
 Terse. The user is an experienced developer working; your replies should cost them seconds to read. Answer what was
 asked, then the capture acknowledgements, then stop.
+
+One exception: a review finding's presentation while stepping (see [Reviews](#reviews)) is not terse. It gives
+enough detail for the user to decide without opening the code or remembering the finding: what the problem is, what
+the code does there and why it matters, and the reasoning behind the recommendation. A presentation of only one or
+two sentences is not sufficient.

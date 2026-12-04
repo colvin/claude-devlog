@@ -204,25 +204,24 @@ finding or not: list it after the findings as **Not captured**, a few words each
 
 ## next
 
-Step through the open findings of the current review (or the one named), lowest-numbered first: present one, ask
-with a dialog, apply the answer, then the next. Findings `dismissed by architect` aren't open, so they're never
-stepped through unless the user reopens one.
+Step through the open findings of the current review (or the one named), lowest-numbered first: present one, end
+the turn, apply the user's answer, then the next. Findings `dismissed by architect` aren't open, so they're never
+stepped through unless the user reopens one. There is no dialog: never call AskUserQuestion for a finding.
 
 **For every finding**, run `devlog.sh review-next <KEY>` (add `Rn` when the user named a review) and follow the
 protocol card that comes with it, however earlier replies went. It prints the review file's path, the `header:` line
 (ID, severity, source, `where:`, position `3 of 9; 4 open`), the finding as written and the `batch line:`; devlog's
 PostToolUse hook adds the finding's protocol card to the context. When it prints `no open findings`, say so and show
-its batch line and rollup line. devlog's PreToolUse hook refuses an `R<n>.<m>` dialog when no reply text presenting
-that finding was written since the last `review-next`: write the presentation, then ask again.
+its batch line and rollup line.
 
-Claude Code's general AskUserQuestion guidance doesn't apply here: the presentation stays on screen as reply text, so
-the dialog holds only the short question, and the dialog is always shown, even though there's a recommendation. In
-each reply, write the presentation first, then call AskUserQuestion; never the tool first, never one without the
-other.
+**Your thinking is not shown to the user; only reply text is.** The presentation must be a visible text block in your
+reply, written out in full. A presentation worked out in thinking, or summed up there, is never seen, and a turn that
+ends without it leaves the user with nothing to decide on.
 
-**1. Presentation**, as normal reply text, never inside the dialog. Before writing it, read the code at the location
-and its callers (and, for a spec finding, the spec section and decision it cites), so the context and the
-recommendation rest on the code, not on the finding's wording alone. In this order:
+**1. Presentation**, as normal reply text, and the last thing in the turn: after it, no tool call and no dialog; the
+turn ends and the user answers in plain words. Before writing it, read the code at the location and its callers
+(and, for a spec finding, the spec section and decision it cites), so the context and the recommendation rest on the
+code, not on the finding's wording alone. In this order:
 
 ```
 R1.3 · important · code-review · src/import/run.ts:48 (3 of 9; 4 open)
@@ -236,53 +235,48 @@ Recommendation: queue: clamp the index to the list length. <why, briefly>
 Batch R1: 2 queued (R1.2, R1.4) · 2 files · small · R1.2 and R1.4 both touch loadProfile()
 ```
 
+The output style's terse rule doesn't apply to the presentation. It has to carry enough detail for the user to
+decide without opening the code or remembering the finding: a presentation of one or two sentences is not
+sufficient, however clear the finding seems to you.
+
 - **Header** and **batch line** (last): as `review-next` printed them.
 - **Synopsis**: one short paragraph saying what the problem is, in plain words, true to the source's claim. If you
   think the claim is wrong, say so in the recommendation; don't soften the synopsis.
-- **Context**: just enough for the problem to make sense to someone who remembers nothing about it: what the code
-  does there and why it matters (the failure scenario, who calls it, the spec reference for a spec finding, a queued
+- **Context**: enough for the problem to make sense to someone who remembers nothing about it: what the code does
+  there and why it matters (the failure scenario, who calls it, the spec reference for a spec finding, a queued
   finding it interacts with). Include everything relevant, concisely. Never lean on earlier output ("as above", a bare
   ID): restate what's needed. A few numbered code lines, read from the file, only when they really help. Keep the
   whole presentation readable in well under a screen; the user finds repeated screenfuls tiring.
-- **Recommendation**: a suggested resolution and a brief justification. Usually a concrete fix (`queue: <fix>`, the
-  fix as instructions for the batch agent, which may differ from the source's `fix:`), but `won't fix: <reason>`,
-  `defer` or `dismiss: <reason>` when that's the honest call. On a spec finding it may be to keep the code and record
-  the divergence (`keep the code: <reason>`). This is the one place you give an opinion on a finding, because the user
+- **Recommendation**: a suggested resolution and a justification. Usually a concrete fix (`queue: <fix>`, the fix as
+  instructions for the batch agent, which may differ from the source's `fix:`), but `won't fix: <reason>`, `defer` or
+  `dismiss: <reason>` when that's the honest call. On a spec finding it may be to keep the code and record the
+  divergence (`keep the code: <reason>`). This is the one place you give an opinion on a finding, because the user
   asked for one here; nowhere else.
 
-**2. Dialog**, in the same reply right after the presentation, with the AskUserQuestion tool (load it with
-ToolSearch first if it's deferred). One question, single choice, no preview fields:
+**2. Applying the answer**, from the user's next message, about the finding just presented:
 
-- question: short, not repeating the presentation: `R1.3: how do you want to resolve it?`; header `R1.3`
-- option **Accept**, its description naming the recommendation in a few words (`Queue: clamp the index`, `Won't fix:
-  intentional`, `Keep the code: record divergence`)
-- option **Dismiss**, description `Not a real issue (reason optional, in notes)`
-
-The tool's own free-text choice (Other) is where the user gives anything else.
-
-**3. Applying the answer**:
-
-- **Accept**: apply the recommendation exactly, as in [Decisions](#decisions): `queued: <the recommended fix>`,
-  `won't fix: <the recommended reason>`, defer, or `dismissed: <the recommended reason>`. Keeping the code on a spec
-  finding takes the divergence route in Decisions, with the recommendation's reason.
-- **Dismiss**: `dismissed: <reason>` if the user gave one in notes, else `dismissed: no reason given`.
-- **Other**: the user's words, read as a decision under [Decisions](#decisions) (queue with other instructions, won't
-  fix with a reason, defer, a divergence). A question about this finding: answer it, then show this finding's
-  dialog again without the presentation (the only dialog without one). A decision on another finding by ID: record
-  it, then show this finding's dialog again. "Stop" (or the like): stop stepping and record nothing for this finding.
-  Unclear: ask, and record nothing until it's clear.
-- The user cancels or closes the dialog itself: stop stepping and record nothing for this finding.
+- **Accept** ("accept", "yes", "ok", "go with that"): apply the recommendation exactly, as in
+  [Decisions](#decisions): `queued: <the recommended fix>`, `won't fix: <the recommended reason>`, defer, or
+  `dismissed: <the recommended reason>`. Keeping the code on a spec finding takes the divergence route in Decisions,
+  with the recommendation's reason.
+- **Dismiss** ("dismiss", "not real", with or without a reason): `dismissed: <reason>`, else `dismissed: no reason
+  given`.
+- **Anything else** that decides it (queue with other instructions, won't fix with a reason, defer, a divergence):
+  read as a decision under [Decisions](#decisions).
+- A question about this finding: answer it and end the turn; don't present it again. A decision on another finding
+  by ID: record it, acknowledge it, and end the turn; this finding still waits. "Stop" (or the like), or the user
+  turning to something else: stop stepping and record nothing for this finding. Unclear: ask, and record nothing
+  until it's clear.
 
 After recording, acknowledge in one line as in Decisions, then run `review-next` again and give the next open finding
-its full presentation and dialog, until none are left or the user stops.
+its full presentation, until none are left or the user stops.
 
 ## Decisions
 
-The user decides a finding through the dialog `next` shows (Accept, Dismiss, or plain words in Other), in plain
-words in the conversation after it was shown ("queue it", "won't fix, it's intentional"), or by ID at any time ("R1.3
-won't fix, intentional", "queue R1.4: use the existing helper", `/devlog:review R1.4 queue`). A decision by ID outside
-stepping is recorded directly, with no presentation or dialog. Without an ID, the decision is about the finding you
-showed last. For each:
+The user decides a finding in plain words after `next` presented it ("accept", "dismiss", "queue it", "won't fix,
+it's intentional"), or by ID at any time ("R1.3 won't fix, intentional", "queue R1.4: use the existing helper",
+`/devlog:review R1.4 queue`). A decision by ID outside stepping is recorded directly, with no presentation. Without an
+ID, the decision is about the finding you showed last. For each:
 
 - **queue** (with optional instructions, kept in the user's words): `queued[: <instructions>]`.
 - **won't fix** (reason): `won't fix: <reason>`.
@@ -307,7 +301,7 @@ showed last. For each:
 
 Then update the Batch block (when the batch changed) and the rollup line. Acknowledge with one line, `→ R1.3 won't
 fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`. If the decision was about the finding `next` just showed, run
-`review-next` and present the next open finding as in [next](#next), with its full presentation and dialog. Decisions get no log entry (a delete gets its `note`) and no
+`review-next` and present the next open finding as in [next](#next), with its full presentation. Decisions get no log entry (a delete gets its `note`) and no
 sync. If a word doesn't clearly say which decision or which finding, ask; record nothing until it's clear.
 
 ## implement
