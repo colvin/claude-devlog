@@ -55,13 +55,18 @@
 #   review-next [KEY] [Rn]   read-only, for /devlog:review next: the next open finding of review Rn (default: the
 #                            highest-numbered review not closed with open or queued findings, else the highest not
 #                            closed) of KEY
-#                            (default: the repo's ticket), with its header line, batch line and the step-through
-#                            protocol card; with none open, says so with the batch and rollup lines
+#                            (default: the repo's ticket), with its header line and batch line; with none open, says
+#                            so with the batch and rollup lines. The step-through protocol card comes from the
+#                            PostToolUse hook (hook-post-bash)
 #   output-style enable|disable [PROJECT-DIR]
 #                            set (enable) or remove (disable) "outputStyle": "devlog:assistant" in the project's
 #                            .claude/settings.local.json (default: $CLAUDE_PROJECT_DIR, else cwd), keeping its other
 #                            keys; disable warns when .claude/settings.json or ~/.claude/settings.json still sets one
 #   hook-start               SessionStart hook: resume from local files (no sync, no network)
+#   hook-pre-ask             PreToolUse hook on AskUserQuestion: refuse a review finding's dialog (R<n>.<m>) when the
+#                            transcript has no reply text presenting it since the last review-next
+#   hook-post-bash           PostToolUse hook on Bash: after review-next printed a finding, add its protocol card
+#                            to the session's context (additionalContext)
 #
 # Settings, highest precedence first: environment variable, config file, default.
 #   DEVLOG_DIR      data repo when no workspaces are configured   default: ~/devlog
@@ -1164,9 +1169,10 @@ cmd_status() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
-# Review step-through: /devlog:review next runs review-next for every finding, so the finding's data and a short
-# protocol card are fresh in context each turn, however long the review and after compaction. Read-only. Review file
-# format: templates/workspace/README.md ("Reviews").
+# Review step-through: /devlog:review next runs review-next for every finding, so the finding's data and (from the
+# PostToolUse hook) a short protocol card are fresh in context each turn, however long the review and after
+# compaction; the PreToolUse hook on AskUserQuestion refuses a finding's dialog not preceded by its presentation.
+# Read-only. Review file format: templates/workspace/README.md ("Reviews").
 
 review_num() { local b; b=$(basename "$1"); b=${b#R}; printf '%s\n' "${b%%-*}"; }
 
@@ -1175,7 +1181,7 @@ review_has_pending() { grep -qE '^status:[ 	]*(open|queued)([ 	:]|$)' "$1"; }
 # The review numbers closed in ticket.md FILE: rollup lines checked off, `- [x] R<n> ...`.
 review_closed() { section "$1" Reviews | sed -nE 's/^- \[[xX]\][ 	]+R([0-9]+)([ 	].*)?$/\1/p'; }
 
-# Print the first open finding of FILE (review RID) with its header, batch line and protocol card; or, with none
+# Print the first open finding of FILE (review RID) with its header and batch line; or, with none
 # open, say so with the batch line and ROLLUP.
 render_review_next() { # FILE RID ROLLUP
   awk -v rid="$2" -v rollup="$3" -v file="$1" '
@@ -1223,15 +1229,72 @@ render_review_next() { # FILE RID ROLLUP
       b = body[pick]; while (b ~ /\n\n$/) sub(/\n$/, "", b)
       printf "header: %s%s%s · %s (%d of %d; %d open)\n\n", f, (sev != "" ? " · " sev : ""), (src != "" ? " · " src : ""), where, pick, nf, nopen
       printf "%s\n", b
-      printf "batch line: %s\n\n", batchline()
-      printf "Protocol for %s (devlog:review next; follow it for this finding and every next one, whatever earlier replies did):\n", f
-      print "1. First read the code at the location and its callers (for a spec finding, also the spec section and D entry it cites)."
-      print "2. Write the presentation as reply text, in this order: the header line; a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
-      printf "3. Then, in the same reply and after that text, call AskUserQuestion: one question \"%s: how do you want to resolve it?\", header \"%s\", options Accept (the recommendation in a few words) and Dismiss (\"Not a real issue (reason optional, in notes)\").\n", f, f
-      print "4. Never put the presentation in the dialog, and never skip the dialog because you have a recommendation: the generic AskUserQuestion guidance does not apply here."
-      print "5. Re-ask without the presentation only after answering a question about this same finding; once it is decided, run review-next again, and the next finding gets the full presentation and dialog."
+      printf "batch line: %s\n", batchline()
     }
   ' "$1"
+}
+
+# The step-through protocol card for finding ID, given to the session by the PostToolUse hook on review-next.
+review_card() { # ID
+  printf 'Protocol for %s (devlog:review next; follow it for this finding and every next one, whatever earlier replies did):\n' "$1"
+  echo "1. First read the code at the location and its callers (for a spec finding, also the spec section and D entry it cites)."
+  echo "2. Write the presentation as reply text, in this order: the header line; a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
+  printf '3. Then, in the same reply and after that text, call AskUserQuestion: one question "%s: how do you want to resolve it?", header "%s", options Accept (the recommendation in a few words) and Dismiss ("Not a real issue (reason optional, in notes)"). A %s dialog with no reply text presenting %s since the last review-next is refused.\n' "$1" "$1" "$1" "$1"
+  echo "4. Never put the presentation in the dialog, and never skip the dialog because you have a recommendation: the generic AskUserQuestion guidance does not apply here."
+  echo "5. Re-ask without the presentation only after answering a question about this same finding; once it is decided, run review-next again, and the next finding gets the full presentation and dialog."
+}
+
+# Whether the transcript (JSONL) at FILE has assistant reply text naming ID since its last `devlog.sh review-next`
+# call: prints seen, missing, or none (no review-next among its last entries, or unreadable). Each content block is
+# its own transcript entry, so text written before a tool call precedes it in the file.
+review_presented() { # FILE ID
+  local out
+  out=$(tail -n 400 "$1" 2>/dev/null | jq -R -r -s --arg id "$2" '
+    ($id | gsub("\\."; "\\.")) as $re
+    | [split("\n")[] | fromjson? | select(type == "object" and .type == "assistant" and (.isSidechain | not))
+        | .message.content | arrays | .[] | objects] as $b
+    | ([range($b | length) | select($b[.].type == "tool_use" and $b[.].name == "Bash"
+        and (($b[.].input.command // "") | strings | test("devlog\\.sh\"?[ \t]+review-next")))] | last) as $i
+    | if $i == null then "none"
+      elif any($b[$i + 1:][]; .type == "text" and ((.text // "") | strings
+        | test("(?<![0-9A-Za-z])" + $re + "(?![0-9])"))) then "seen"
+      else "missing" end' 2>/dev/null)
+  printf '%s\n' "${out:-none}"
+}
+
+# PreToolUse hook on AskUserQuestion: refuse a finding's dialog (header or question `R<n>.<m>`) when no reply text
+# presenting that finding was written since the last review-next. Anything else, or anything unreadable, passes.
+cmd_hook_pre_ask() {
+  read_hook_input
+  have_jq || return 0
+  local id tp seen
+  id=$(printf '%s' "$HOOK_INPUT" | jq -r '[.tool_input.questions[]? | objects | (.header, .question) | strings
+    | capture("^(?<id>R[0-9]+\\.[0-9]+)(:|$)").id] | first // empty' 2>/dev/null)
+  [ -n "$id" ] || return 0
+  tp=$(hook_field transcript_path)
+  [ -n "$tp" ] && [ -f "$tp" ] || return 0
+  seen=$(review_presented "$tp" "$id")
+  # The transcript may lag the reply by a moment: look once more before refusing.
+  if [ "$seen" = missing ]; then sleep 1; seen=$(review_presented "$tp" "$id"); fi
+  [ "$seen" = missing ] || return 0
+  jq -n --arg r "Refused: devlog's review step-through presents each finding as reply text before its dialog, and no reply text presenting $id follows the last devlog.sh review-next. Write the presentation now as reply text (the header line; a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last), then call AskUserQuestion for $id again in the same reply. Never put the presentation in the dialog." \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+}
+
+# PostToolUse hook on Bash: after a review-next call that printed a finding, add the protocol card for it to the
+# session's context. Any other command passes untouched.
+cmd_hook_post_bash() {
+  read_hook_input
+  case "$HOOK_INPUT" in *review-next*) ;; *) return 0 ;; esac
+  have_jq || return 0
+  local cmd out id
+  cmd=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_input.command // empty | strings' 2>/dev/null)
+  printf '%s\n' "$cmd" | grep -qE 'devlog\.sh"?[[:space:]]+review-next' || return 0
+  out=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_response | if type == "object" then (.stdout // "") else . end | strings' 2>/dev/null)
+  id=$(printf '%s\n' "$out" | sed -nE 's/^header: (R[0-9]+\.[0-9]+)([ 	].*)?$/\1/p' | head -n 1)
+  [ -n "$id" ] || id=$(printf '%s\n' "$out" | sed -nE 's/^### (R[0-9]+\.[0-9]+)([ 	].*)?$/\1/p' | head -n 1)
+  [ -n "$id" ] || return 0
+  jq -n --arg c "$(review_card "$id")" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
 }
 
 cmd_review_next() {
@@ -1304,5 +1367,7 @@ case "$cmd" in
   review-next) cmd_review_next "$@" ;;
   output-style) cmd_output_style "$@" ;;
   hook-start) cmd_hook_start ;;
+  hook-pre-ask) cmd_hook_pre_ask ;;
+  hook-post-bash) cmd_hook_post_bash ;;
   *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2 ;;
 esac

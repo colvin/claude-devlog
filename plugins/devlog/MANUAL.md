@@ -501,9 +501,11 @@ opinion. Last comes the batch synopsis: how many findings are queued, which file
 interactions between them (same function, order dependence, one fix covering another). A dialog then asks how to
 resolve it: **Accept** applies the recommendation, **Dismiss** dismisses it (a note becomes the reason), and the
 free-text choice takes anything else in plain words, including a question (answered, then the dialog again).
-Cancelling the dialog stops stepping. Each finding is read fresh with `devlog.sh review-next`, which prints it with
-a short protocol card (presentation as reply text first, then the dialog, never one without the other), so every
-finding gets the same treatment however long the review runs. The same plain words work in the conversation, or by
+Cancelling the dialog stops stepping. Each finding is read fresh with `devlog.sh review-next`, and a hook adds a
+short protocol card to the context with it (presentation as reply text first, then the dialog, never one without the
+other), so every finding gets the same treatment however long the review runs. Another hook holds Claude to it: a
+finding's dialog is refused, with the rule as the reason, when no reply text presenting that finding was written since
+the last `review-next`. The same plain words work in the conversation, or by
 ID at any time without a dialog:
 
 | You say | Status |
@@ -770,7 +772,7 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Agents | `agents/*.md` | The architect (`architect.md`, `devlog:architect`) owns each ticket's design spec; spawned by `/devlog:design`, `/devlog:ask` and `/devlog:review`. The implementer (`implementer.md`) makes code changes, spawned by `/devlog:delegate` and `/devlog:review implement`; the analyst (`analyst.md`) investigates read-only, spawned by `/devlog:delegate`. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
 | Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`), the next review finding to step through (`review-next`), the persona switch (`output-style`). Bash 3.2+, BSD or GNU tools, and `jq` (required: `output-style` edits settings with it, and the SessionStart hook reads its input with it). |
-| Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. |
+| Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. PreToolUse on AskUserQuestion (`devlog.sh hook-pre-ask`): refuse a review finding's dialog (`R<n>.<m>`) when the session transcript has no reply text presenting it since the last `review-next`. PostToolUse on Bash (`devlog.sh hook-post-bash`): after a `review-next` that printed a finding, add its step-through protocol card to the context. |
 | Status pane | `hooks/pane.tsx` (named under `modules` in `hooks/hooks.json`) | A hooks module that runs `devlog.sh status --session=<id>` from the plugin's own folder and draws the result in a pane; `/devlog-pane` toggles it. See [Status pane](#status-pane). |
 | Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |
 
@@ -782,10 +784,11 @@ picked another for the session.
 needs judgment (writing the resume point, recognising captures, choosing the item type). Ticket edits are ordinary
 file edits by Claude, which is why the permission rules above matter.
 
-**Hooks are optional.** The only command hook prints the resume summary at session start; it doesn't sync. `/devlog:ticket`
-does the start-of-session sync and resume; `/devlog:park` (or `/devlog:checkpoint`, mid-ticket) does the commit and
-push. Where hooks are disabled (`"disableAllHooks": true`, as in some repos' `.claude/settings.local.json`), use those
-commands and nothing is lost except the automatic resume summary.
+**Hooks are optional.** The command hooks print the resume summary at session start (it doesn't sync) and hold the
+review step-through to its protocol. `/devlog:ticket` does the start-of-session sync and resume; `/devlog:park` (or
+`/devlog:checkpoint`, mid-ticket) does the commit and push. Where hooks are disabled (`"disableAllHooks": true`, as in
+some repos' `.claude/settings.local.json`), use those commands and nothing is lost except the automatic resume summary
+and the step-through's protocol card and dialog check (the review skill still describes the protocol).
 
 ### Code repos are yours
 

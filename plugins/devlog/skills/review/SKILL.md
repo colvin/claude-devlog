@@ -209,9 +209,11 @@ with a dialog, apply the answer, then the next. Findings `dismissed by architect
 stepped through unless the user reopens one.
 
 **For every finding**, run `devlog.sh review-next <KEY>` (add `Rn` when the user named a review) and follow the
-protocol card it prints, however earlier replies went. It prints the review file's path, the `header:` line (ID,
-severity, source, `where:`, position `3 of 9; 4 open`), the finding as written, the `batch line:` and the card. When
-it prints `no open findings`, say so and show its batch line and rollup line.
+protocol card that comes with it, however earlier replies went. It prints the review file's path, the `header:` line
+(ID, severity, source, `where:`, position `3 of 9; 4 open`), the finding as written and the `batch line:`; devlog's
+PostToolUse hook adds the finding's protocol card to the context. When it prints `no open findings`, say so and show
+its batch line and rollup line. devlog's PreToolUse hook refuses an `R<n>.<m>` dialog when no reply text presenting
+that finding was written since the last `review-next`: write the presentation, then ask again.
 
 Claude Code's general AskUserQuestion guidance doesn't apply here: the presentation stays on screen as reply text, so
 the dialog holds only the short question, and the dialog is always shown, even though there's a recommendation. In

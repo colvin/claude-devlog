@@ -1,5 +1,5 @@
 {
-  "description": "Inject the branch ticket's resume point at session start, from local files (no sync, no network); pane.tsx keeps the status pane beside the chat",
+  "description": "Inject the branch ticket's resume point at session start, from local files (no sync, no network); hold the review step-through to its protocol (a finding's dialog is refused without its presentation; review-next's protocol card is added to context); pane.tsx keeps the status pane beside the chat",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,30 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh\" hook-start",
             "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh\" hook-pre-ask",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh\" hook-post-bash",
+            "timeout": 10
           }
         ]
       }
