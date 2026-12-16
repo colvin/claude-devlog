@@ -39,7 +39,8 @@ Question: `$ARGUMENTS`
    - **Reviews:** review. Then one line on the flow: `run` (code-review, plus a spec check) or `import` (PR, file,
      pasted text) → step through findings, each with a recommendation, decided in plain words → queued ones
      form a batch → `implement` has the implementer agent fix them (it never changes git state) → `close R1` once
-     you're done with a review takes it off the status views.
+     you're done with a review takes it off the status views. Then one line: `mode focus` switches a review from
+     stepping to picking findings by ID, discussing them and fixing as you go ("fix R3.4 now"); `mode step` back.
    - **Setup and sync:** enable, disable, sync, configure, help. Then one line: syncing is manual; commands sync, hooks never do, so
      sync (or park or checkpoint) before switching machines.
 4. One line pointing to manual sections by name for more: A typical day, Capturing items, The design spec, Delegating work, Reviews,

@@ -62,7 +62,16 @@
 #                            linked by `same as` print together with a group: line. --skip leaves those findings out
 #                            (says so when only they are open). A finding a PR refresh reopened gets a reopened:
 #                            line (with whether the F item it was deferred to is still open). The step-through
-#                            protocol card comes from the PostToolUse hook (hook-post-bash)
+#                            protocol card comes from the PostToolUse hook (hook-post-bash). Step mode only: on a
+#                            review whose header says `mode: focus`, says so and prints no finding
+#   review-show [KEY] Rn.m[,Rn.m...]
+#                            read-only, for /devlog:review focus mode: the named findings of one review, whatever
+#                            their status, each with its header line (an open one with its group's other open
+#                            findings, as review-next prints them), then a shown: line and the batch line. Focus mode
+#                            only: on a review in step mode (`mode: step`, or no mode: line), says so and prints none.
+#                            The focus-mode protocol card comes from the PostToolUse hook
+#   review-list [KEY] [Rn]   read-only: the review's mode, then its open findings one line each (ID, severity,
+#                            where, title, same as, a status note), in review-next's order, with the batch line
 #   pr-import [KEY] [Rn] PR | pr-import [KEY] Rn
 #                            read-only, for /devlog:review import <PR> and refresh (a number, #N or URL; needs gh):
 #                            reads the PR's review threads (GraphQL), review bodies and conversation comments, and
@@ -84,7 +93,8 @@
 #                            comment|review|merge|close|edit, gh issue, gh api non-GET, GraphQL mutations); PR
 #                            replies go out only through devlog-post.sh. Outside review runs gh passes untouched
 #   hook-post-bash           PostToolUse hook on Bash: after review-next printed a finding, add its protocol card
-#                            to the session's context (additionalContext)
+#                            to the session's context (additionalContext); after review-show printed findings, the
+#                            focus-mode card
 #
 # Settings, highest precedence first: environment variable, config file, default.
 #   DEVLOG_DIR      data repo when no workspaces are configured   default: ~/devlog
@@ -1189,7 +1199,8 @@ cmd_status() {
 # ---------------------------------------------------------------------------------------------------------------
 # Review step-through: /devlog:review next runs review-next for every finding, so the finding's data and (from the
 # PostToolUse hook) a short protocol card are fresh in context each turn, however long the review and after
-# compaction. Read-only. Review file format: templates/workspace/README.md ("Reviews").
+# compaction. In focus mode, review-show does the same for findings the user picks by ID, with its own card.
+# Read-only. Review file format: templates/workspace/README.md ("Reviews").
 
 review_num() { local b; b=$(basename "$1"); b=${b#R}; printf '%s\n' "${b%%-*}"; }
 
@@ -1206,8 +1217,15 @@ review_closed() { section "$1" Reviews | sed -nE 's/^- \[[xX]\][ 	]+R([0-9]+)([ 
 # they are open, says so instead. A finding a PR refresh reopened (`status: open: reviewer replied <date>[ · was
 # <earlier status>]`) gets a `reopened:` line; when it was deferred, saying whether its F item is still open (FOPEN:
 # the open F IDs of ticket.md, space-separated).
-render_review_next() { # FILE RID ROLLUP [SKIP] [FOPEN]
-  awk -v rid="$2" -v rollup="$3" -v file="$1" -v skip=" ${4:-} " -v fopen=" ${5:-} " '
+#
+# The review's mode is its header's `mode:` line (step or focus; none: step). WHAT is next, show or list:
+# - next: as above, in step mode only; in focus mode, says so and prints no finding (so no protocol card follows).
+# - show: the findings in IDS (space-separated, in place of SKIP), in focus mode only: each with its header and body,
+#   whatever its status; an open one with the other open findings of its group. Ends with a `shown:` line naming the
+#   findings shown. In step mode, says so and prints none.
+# - list: one line per open finding, in next's order, in either mode.
+render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
+  awk -v what="$1" -v rid="$3" -v rollup="$4" -v file="$2" -v skip=" ${5:-} " -v fopen=" ${6:-} " '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     function has(l, re) { return l ~ ("(^|[^a-z0-9])(" re ")([^a-z0-9]|$)") }
     function tier(s,   l) {
@@ -1258,26 +1276,93 @@ render_review_next() { # FILE RID ROLLUP [SKIP] [FOPEN]
       if (inter != "") out = out " · " inter
       return out
     }
+    function isopen(i) { return st[i] ~ /^status:[ \t]*open([ \t:]|$)/ }
+    function whereof(i,   w, p) { w = wl[i]; sub(/^where:[ \t]*/, "", w); split(w, p, " · "); w = trim(p[1]); return (w == "" ? "unknown" : w) }
+    function printgroup(n,   j, gl) {
+      printf "%s\n\n", header(grp[1], 1)
+      printf "%s\n", bodyof(grp[1])
+      for (j = 2; j <= n; j++) printf "same group, decided together:\n%s\n\n%s\n", header(grp[j], 0), bodyof(grp[j])
+      for (j = 1; j <= n; j++) printf "%s", reopened(grp[j])
+      if (n > 1) { gl = id[grp[1]]; for (j = 2; j <= n; j++) gl = gl ", " id[grp[j]]; printf "group: %s (one decision for all; each keeps its own reply)\n", gl }
+    }
     NR == 2 && /source:[ \t]*import[ \t]*\(PR #/ { bysev = 1 }
+    sec == "" && /^mode:/ { mode = $0; sub(/^mode:[ \t]*/, "", mode); mode = tolower(trim(mode)) }
     /^## / { sec = trim(substr($0, 4)); cur = 0; next }
     sec == "Batch" { if ($0 ~ /^queued:/) bq = $0; else if ($0 ~ /^interactions:/) bi = $0; next }
-    sec == "Findings" && /^### / { cur = ++nf; body[nf] = $0 "\n"; id[nf] = $2; idx[$2] = nf; next }
+    sec == "Findings" && /^### / {
+      cur = ++nf; body[nf] = $0 "\n"; id[nf] = $2; idx[$2] = nf
+      t = $0; sub(/^###[ \t]+[^ \t]+[ \t]*/, "", t); sub(/^—[ \t]*/, "", t); title[nf] = t
+      next
+    }
     cur {
       body[cur] = body[cur] $0 "\n"
       if ($0 ~ /^where:/ && wl[cur] == "") { wl[cur] = $0; s = $0; sub(/^where:[ \t]*/, "", s); s = attr(s, "same as"); sub(/[ \t].*$/, "", s); same[cur] = s }
       if ($0 ~ /^status:/) st[cur] = $0
     }
     END {
+      if (mode != "focus") mode = "step"
+      printf "review: %s (%s)\n", rid, file
+      if (what == "next" && mode == "focus") {
+        printf "mode: focus: %s steps through findings only in step mode; show findings by ID with review-show, list the open ones with review-list, or switch the review to step mode\n", rid
+        printf "batch line: %s\n", batchline()
+        exit
+      }
+      if (what == "show" && mode == "step") {
+        printf "mode: step: %s shows findings by ID only in focus mode; step through with review-next, or switch the review to focus mode\n", rid
+        printf "batch line: %s\n", batchline()
+        exit
+      }
+      if (what == "list") {
+        n = 0
+        for (i = 1; i <= nf; i++) {
+          if (!isopen(i)) continue
+          k = (bysev ? tier(sev_of(i)) * 100000 : 0) + i
+          for (j = n; j > 0 && ok[j] > k; j--) { ok[j + 1] = ok[j]; oi[j + 1] = oi[j] }
+          ok[j + 1] = k; oi[j + 1] = i; n++
+        }
+        printf "mode: %s\n", mode
+        for (j = 1; j <= n; j++) {
+          i = oi[j]; s = st[i]; sub(/^status:[ \t]*open[ \t:]*/, "", s); s = trim(s)
+          printf "%s%s · %s · %s%s%s\n", id[i], (sev_of(i) != "" ? " · " sev_of(i) : ""), whereof(i), title[i], \
+            (same[i] != "" ? " · same as " same[i] : ""), (s != "" ? " · " s : "")
+        }
+        if (n) printf "%s: %d open of %d finding%s\n", rid, n, nf, (nf == 1 ? "" : "s")
+        else printf "%s: no open findings (%d finding%s)\n", rid, nf, (nf == 1 ? "" : "s")
+        if (bysev && n) printf "order: by severity (bugs and blockers, unlabelled, rule violations, suggestions and nits), lowest number first\n"
+        printf "batch line: %s\n", batchline()
+        if (rollup != "") printf "rollup: %s\n", rollup
+        exit
+      }
+      if (what == "show") {
+        for (i = 1; i <= nf; i++) if (isopen(i)) nopen++
+        nw = split(trim(skip), want, /[ \t]+/); shown = ""; bad = 0
+        for (w = 1; w <= nw; w++) {
+          if (!(want[w] in idx)) { printf "%s: no such finding in %s\n", want[w], rid; bad++; continue }
+          i = idx[want[w]]
+          if (done[i]) continue
+          # An open finding comes with the other open findings of its group; a decided one alone.
+          n = 0; grp[++n] = i; g = root(i)
+          if (isopen(i)) for (j = 1; j <= nf; j++) if (j != i && isopen(j) && root(j) == g) grp[++n] = j
+          if (shown != "") printf "\n"
+          printgroup(n)
+          for (j = 1; j <= n; j++) done[grp[j]] = 1
+          if (!done[g]) printf "linked: same as %s, %s\n", id[g], (st[g] == "" ? "status: unknown" : st[g])
+          shown = shown (shown == "" ? "" : ", ") id[i]
+        }
+        if (shown == "") exit 1
+        printf "shown: %s\n", shown
+        printf "batch line: %s\n", batchline()
+        exit
+      }
       best = ""
       for (i = 1; i <= nf; i++) {
-        if (st[i] !~ /^status:[ \t]*open([ \t:]|$)/) continue
+        if (!isopen(i)) continue
         nopen++
         if (index(skip, " " id[i] " ")) { sk = sk (sk == "" ? "" : ", ") id[i]; continue }
         cand[i] = 1
         key = (bysev ? tier(sev_of(i)) * 100000 : 0) + i
         if (best == "" || key < best) { best = key; pick = i }
       }
-      printf "review: %s (%s)\n", rid, file
       if (!pick) {
         if (sk != "") printf "%s: no open findings left but the skipped ones: %s (%d finding%s, %d open)\n", rid, sk, nf, (nf == 1 ? "" : "s"), nopen
         else printf "%s: no open findings (%d finding%s)\n", rid, nf, (nf == 1 ? "" : "s")
@@ -1289,17 +1374,12 @@ render_review_next() { # FILE RID ROLLUP [SKIP] [FOPEN]
       g = root(pick); n = 0
       if (cand[g]) grp[++n] = g
       for (i = 1; i <= nf; i++) if (i != g && cand[i] && root(i) == g) grp[++n] = i
-      first = grp[1]
-      printf "%s\n\n", header(first, 1)
-      printf "%s\n", bodyof(first)
-      for (j = 2; j <= n; j++) printf "same group, decided together:\n%s\n\n%s\n", header(grp[j], 0), bodyof(grp[j])
-      for (j = 1; j <= n; j++) printf "%s", reopened(grp[j])
-      if (n > 1) { gl = id[grp[1]]; for (j = 2; j <= n; j++) gl = gl ", " id[grp[j]]; printf "group: %s (one decision for all; each keeps its own reply)\n", gl }
+      printgroup(n)
       if (!cand[g]) printf "linked: same as %s, %s\n", id[g], (st[g] == "" ? "status: unknown" : st[g])
       if (bysev) printf "order: by severity (bugs and blockers, unlabelled, rule violations, suggestions and nits), lowest number first\n"
       printf "batch line: %s\n", batchline()
     }
-  ' "$1"
+  ' "$2"
 }
 
 # The step-through protocol card for finding ID, given to the session by the PostToolUse hook on review-next.
@@ -1310,51 +1390,89 @@ review_card() { # ID [GROUP] [REOPENED]
   echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; \"Comment:\" quoting the finding's problem: text exactly as review-next printed it, every line as a \"> \" line (with the folded \"reply @who: ...\" lines of a PR thread), then its fix: if it has one, as a \"> fix: ...\" line, then the rest of a PR thread's exchange in file order (round records, \"round N: ...\" and \"round N posted: ...\", and the later \"reply @who: ...\" lines), in full, never trimmed, shortened or summed up (every review, not only PR imports); a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
   echo "3. The terse style does not apply to the presentation: give enough detail to decide without remembering anything (what the code does there, the failure scenario, why the recommendation). One or two sentences is not sufficient."
   printf '4. The presentation ends your turn: no dialog, no AskUserQuestion, no tool call after it. The user decides %s in plain words in their next message (accept, dismiss, queue, won'"'"'t fix, defer, fixed, answer only, skip, a question).\n' "${2:-$1}"
-  echo "5. A question about this finding: answer it and end the turn again, without re-presenting. Once it is decided, run review-next again, and the next finding gets the full presentation."
+  echo "5. A question about this finding: answer it and end the turn again, without re-presenting. Once it is decided, run review-next again, and the next finding gets the full presentation. If the user has switched the review to focus mode meanwhile, don't: acknowledge the decision in one line and end the turn."
   [ -n "${3:-}" ] && printf '6. Reopened by a PR refresh (%s): in the context, say what the reviewer said since the last round and how it was decided before (the "was" part). If it was deferred to an F item, say "deferred to F<n>, still open" (or that it is no longer open); the F item stays as it is, and if the user now decides it other than defer, ask what to do with the F item before touching it.\n' "$3"
   return 0
 }
 
-# PostToolUse hook on Bash: after a review-next call that printed a finding, add the protocol card for it to the
-# session's context. Any other command passes untouched.
-cmd_hook_post_bash() {
-  read_hook_input
-  case "$HOOK_INPUT" in *review-next*) ;; *) return 0 ;; esac
-  have_jq || return 0
-  local cmd out id grp reo
-  cmd=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_input.command // empty | strings' 2>/dev/null)
-  printf '%s\n' "$cmd" | grep -qE 'devlog\.sh"?[[:space:]]+review-next' || return 0
-  out=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_response | if type == "object" then (.stdout // "") else . end | strings' 2>/dev/null)
-  id=$(printf '%s\n' "$out" | sed -nE 's/^header: (R[0-9]+\.[0-9]+)([ 	].*)?$/\1/p' | head -n 1)
-  [ -n "$id" ] || id=$(printf '%s\n' "$out" | sed -nE 's/^### (R[0-9]+\.[0-9]+)([ 	].*)?$/\1/p' | head -n 1)
-  [ -n "$id" ] || return 0
-  grp=$(printf '%s\n' "$out" | sed -nE 's/^group: (R[0-9]+\.[0-9]+(, R[0-9]+\.[0-9]+)+) \(.*$/\1/p' | head -n 1)
-  reo=$(printf '%s\n' "$out" | sed -nE 's/^reopened: //p' | awk 'NR > 1 { printf "; " } { printf "%s", $0 }')
-  jq -n --arg c "$(review_card "$id" "$grp" "$reo")" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
+# The focus-mode protocol card for the findings review-show printed (SHOWN: their IDs, comma-separated), given to the
+# session by the PostToolUse hook on review-show.
+review_show_card() { # SHOWN [GROUPS] [REOPENED]
+  printf 'Protocol for %s (devlog:review focus mode: shown by ID, no stepping; follow it for these findings and every one shown this way, whatever earlier replies did):\n' "$1"
+  case "$1" in *,*) printf '0. %s were picked together: present each in full, one after another, each with its own recommendation; each is decided on its own.\n' "$1" ;; esac
+  [ -n "${2:-}" ] && printf '0. Groups (same as): %s. Present a group together, each finding with its own header line and Comment block, one synopsis and context covering each thread'"'"'s words, one recommendation; the decision applies to every one of them, and each keeps its own reply.\n' "$2"
+  echo "1. First read the code at the location and its callers (for a spec finding, also the spec section and D entry it cites)."
+  echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; \"Comment:\" quoting the finding's problem: text exactly as review-show printed it, every line as a \"> \" line (with the folded \"reply @who: ...\" lines of a PR thread), then its fix: if it has one, as a \"> fix: ...\" line, then the rest of a PR thread's exchange in file order (round records, \"round N: ...\" and \"round N posted: ...\", and the later \"reply @who: ...\" lines), in full, never trimmed, shortened or summed up; a synopsis paragraph; context (for a finding already decided, how it was decided: its status: line); \"Recommendation: <resolution>. <why>\"; the batch line, last."
+  echo "3. The terse style does not apply to the presentation: give enough detail to decide without remembering anything (what the code does there, the failure scenario, why the recommendation). One or two sentences is not sufficient."
+  echo "4. The presentation ends your turn: no dialog, no AskUserQuestion, no tool call after it. Then the discussion is open-ended: answer questions, read more code, weigh alternatives, for as many turns as the user wants, without re-presenting and without pressing for a decision."
+  echo "5. Never run review-next or present another finding on your own. A decision (one or several findings in one message): record each, acknowledge each in one line, and end the turn; the user picks what comes next (an ID, list, a mode switch). \"Fix R3.4 now\" or \"implement R3.4 and R3.7\": queue just those with the discussion's conclusions as the user's instructions and send them to the review's implementer at once (devlog:review, \"Fix now\"); never change code yourself."
+  [ -n "${3:-}" ] && printf '6. Reopened by a PR refresh (%s): in the context, say what the reviewer said since the last round and how it was decided before (the "was" part). If it was deferred to an F item, say "deferred to F<n>, still open" (or that it is no longer open); the F item stays as it is, and if the user now decides it other than defer, ask what to do with the F item before touching it.\n' "$3"
+  return 0
 }
 
-cmd_review_next() {
-  local key="" rn="" tdir f n file="" best="" bestn=-1 hi="" hin=-1 rollup closed any="" skip="" s
-  local usage="usage: devlog.sh review-next [KEY] [Rn] [--skip=Rn.m,…]"
+# PostToolUse hook on Bash: after a review-next call that printed a finding, add the step-through protocol card for it
+# to the session's context; after a review-show call that printed findings, the focus-mode card. Any other command
+# passes untouched.
+cmd_hook_post_bash() {
+  read_hook_input
+  case "$HOOK_INPUT" in *review-next*|*review-show*) ;; *) return 0 ;; esac
+  have_jq || return 0
+  local cmd out id grp reo card
+  cmd=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_input.command // empty | strings' 2>/dev/null)
+  out=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_response | if type == "object" then (.stdout // "") else . end | strings' 2>/dev/null)
+  reo=$(printf '%s\n' "$out" | sed -nE 's/^reopened: //p' | awk 'NR > 1 { printf "; " } { printf "%s", $0 }')
+  if printf '%s\n' "$cmd" | grep -qE 'devlog\.sh"?[[:space:]]+review-next'; then
+    id=$(printf '%s\n' "$out" | sed -nE 's/^header: (R[0-9]+\.[0-9]+)([ 	].*)?$/\1/p' | head -n 1)
+    [ -n "$id" ] || id=$(printf '%s\n' "$out" | sed -nE 's/^### (R[0-9]+\.[0-9]+)([ 	].*)?$/\1/p' | head -n 1)
+    [ -n "$id" ] || return 0
+    grp=$(printf '%s\n' "$out" | sed -nE 's/^group: (R[0-9]+\.[0-9]+(, R[0-9]+\.[0-9]+)+) \(.*$/\1/p' | head -n 1)
+    card=$(review_card "$id" "$grp" "$reo")
+  elif printf '%s\n' "$cmd" | grep -qE 'devlog\.sh"?[[:space:]]+review-show'; then
+    id=$(printf '%s\n' "$out" | sed -nE 's/^shown: (R[0-9]+\.[0-9]+(, R[0-9]+\.[0-9]+)*)$/\1/p' | tail -n 1)
+    [ -n "$id" ] || return 0
+    grp=$(printf '%s\n' "$out" | sed -nE 's/^group: (R[0-9]+\.[0-9]+(, R[0-9]+\.[0-9]+)+) \(.*$/\1/p' | awk 'NR > 1 { printf "; " } { printf "%s", $0 }')
+    card=$(review_show_card "$id" "$grp" "$reo")
+  else
+    return 0
+  fi
+  jq -n --arg c "$card" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
+}
+
+# review-next, review-show and review-list: parse the arguments, find the review and render it (render_review).
+cmd_review() { # next|show|list ARGS...
+  local what="$1" key="" rn="" tdir f n file="" best="" bestn=-1 hi="" hin=-1 rollup closed any="" ids="" s usage
+  shift
+  case "$what" in
+    next) usage="usage: devlog.sh review-next [KEY] [Rn] [--skip=Rn.m,…]" ;;
+    show) usage="usage: devlog.sh review-show [KEY] Rn.m[,Rn.m…]" ;;
+    *) usage="usage: devlog.sh review-list [KEY] [Rn]" ;;
+  esac
   while [ $# -gt 0 ]; do
     s=-
-    case "$1" in
-      --skip=*) s=${1#--skip=} ;;
-      --skip) [ $# -ge 2 ] || { echo "$usage" >&2; return 2; }; shift; s=$1 ;;
+    case "$what:$1" in
+      next:--skip=*) s=${1#--skip=} ;;
+      next:--skip) [ $# -ge 2 ] || { echo "$usage" >&2; return 2; }; shift; s=$1 ;;
+      show:[rR][0-9]*.[0-9]*) s=$1 ;;
     esac
     if [ "$s" != - ]; then
       s=$(printf '%s' "$s" | tr ',' ' ' | tr '[:lower:]' '[:upper:]')
       for f in $s; do
         printf '%s\n' "$f" | grep -qxE 'R[0-9]+\.[0-9]+' || { echo "$usage" >&2; return 2; }
-        skip="$skip $f"
+        if [ "$what" = show ]; then
+          n=${f%%.*}; n=$((10#${n#R}))
+          [ -z "$rn" ] || [ "$rn" -eq "$n" ] || { echo "review-show: findings of one review at a time ($f isn't in R$rn)"; return 2; }
+          rn=$n
+        fi
+        ids="$ids $f"
       done
     elif printf '%s\n' "$1" | grep -qxE "$KEY_RE"; then key=$(upper "$1")
-    elif printf '%s\n' "$1" | grep -qxE '[rR][0-9]+'; then rn=${1#?}
+    elif [ "$what" != show ] && printf '%s\n' "$1" | grep -qxE '[rR][0-9]+'; then rn=${1#?}
     else echo "$usage" >&2; return 2; fi
     shift
   done
+  [ "$what" != show ] || [ -n "$ids" ] || { echo "$usage" >&2; return 2; }
   [ -n "$key" ] || key=$(ticket_from_path "$PWD")
-  [ -n "$key" ] || { echo "No ticket key: name one (devlog.sh review-next KEY [Rn])."; return 1; }
+  [ -n "$key" ] || { echo "No ticket key: name one (devlog.sh review-$what KEY …)."; return 1; }
   tdir="$(ws_dir "$(ws_for_key "$key")")/tickets/$key"
   [ -f "$tdir/ticket.md" ] || { echo "$key isn't tracked"; return 1; }
   closed=" $(review_closed "$tdir/ticket.md" | tr '\n' ' ')"
@@ -1362,21 +1480,21 @@ cmd_review_next() {
     [ -f "$f" ] || continue
     n=$(review_num "$f")
     printf '%s\n' "$n" | grep -qxE '[0-9]+' || continue
-    if [ -n "$rn" ]; then [ "$n" -eq "$rn" ] && file="$f"; continue; fi
+    if [ -n "$rn" ]; then [ "$((10#$n))" -eq "$((10#$rn))" ] && file="$f"; continue; fi
     any=1
     case "$closed" in *" $((10#$n)) "*) continue ;; esac
     [ "$n" -gt "$hin" ] && { hin=$n; hi="$f"; }
     review_has_pending "$f" && [ "$n" -gt "$bestn" ] && { bestn=$n; best="$f"; }
   done
   if [ -n "$rn" ]; then
-    [ -n "$file" ] || { echo "$key has no review R$rn"; return 1; }
+    [ -n "$file" ] || { echo "$key has no review R$((10#$rn))"; return 1; }
   else
     file="${best:-$hi}"
     [ -n "$file" ] || { echo "$key has no ${any:+open }reviews"; return 1; }
   fi
   n=$(review_num "$file"); n=$((10#$n))
   rollup=$(section "$tdir/ticket.md" Reviews | grep -E "^- (\[[ xX]\] )?R$n([ 	]|$)" | head -n 1)
-  render_review_next "$file" "R$n" "$rollup" "$skip" \
+  render_review "$what" "$file" "R$n" "$rollup" "$ids" \
     "$(section "$tdir/ticket.md" Follow-ups | sed -nE 's/^- \[ \][ 	]+(F[0-9]+)([ 	].*)?$/\1/p' | tr '\n' ' ')"
 }
 
@@ -1856,7 +1974,9 @@ case "$cmd" in
   current) cmd_current "$@" ;;
   resume) cmd_resume "$@" ;;
   status) cmd_status "$@" ;;
-  review-next) cmd_review_next "$@" ;;
+  review-next) cmd_review next "$@" ;;
+  review-show) cmd_review show "$@" ;;
+  review-list) cmd_review list "$@" ;;
   pr-import) cmd_pr_import "$@" ;;
   output-style) cmd_output_style "$@" ;;
   hook-start) cmd_hook_start ;;

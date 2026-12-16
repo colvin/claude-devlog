@@ -35,7 +35,7 @@ plugins/devlog/
                                     park, checkpoint, done, status, capture, enable, disable, sync, configure, help
   hooks/hooks.json                  SessionStart: resume context from local files (no sync); PreToolUse (Bash):
                                     guard against gh writes to GitHub during /devlog:review runs; PostToolUse
-                                    (Bash): review step-through protocol card; names the pane module
+                                    (Bash): review protocol cards (step and focus mode); names the pane module
   hooks/pane.tsx                    status pane beside the chat (hooks module; /devlog-pane toggles it)
   types/index.d.ts                  the pane module's state types
   tests/pane.test.tsx               the pane module's tests (claude plugin test plugins/devlog)

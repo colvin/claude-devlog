@@ -210,6 +210,7 @@ file name, `pasted`).
 # R1 — code-review of current diff
 ticket: DL-1 · date: 2026-11-23 14:05 · source: code-review (medium) + architect (spec)
 target: current diff
+mode: step
 
 ## Batch
 <!-- Queued findings wait here until the user says to implement them. -->
@@ -236,13 +237,18 @@ problem: The change adds a Redis client for profiles; D5 records the in-process 
 status: open
 ```
 
+- **mode:** how the review is worked, `step` (findings presented one after another, fixes queued for a batch) or
+  `focus` (the user picks findings by ID, discusses them, and can have them fixed at once). A new review starts in
+  `step`; a review without the line is in step mode. It changes when the user switches modes.
 - **Batch**: the queued findings, the files they touch, a rough size, and how they interact. Queued findings are
-  fixed only when the user says to implement the batch, by the plugin's implementer agent, which never commits.
+  fixed only when the user says to implement the batch (or, in focus mode, to fix named findings now), by the
+  plugin's implementer agent, which never commits.
 - **where:** is `path:line` in the code repo (or `PR`, or `unknown`), then any of `severity:` (the source's word),
   `source:` (`code-review`, `architect`, `import`), `by:` (the reviewer), `spec:` (`diverges` or `unrecorded
   decision`, with references). **problem:** is the source's own words; **fix:** appears when the source suggests one.
-- **status:** is the only line that changes (besides a PR review's ledger lines, below): `open` (`open: reviewer
-  replied <date> · was <earlier status>` after a PR refresh reopened it), `queued[: <the user's instructions>]`,
+- **status:** is the only line that changes (besides the header's `mode:` and a PR review's ledger lines, below):
+  `open` (`open: reviewer replied <date> · was <earlier status>` after a PR refresh reopened it), `queued[: <the
+  user's instructions>]`,
   `implemented (unverified) <time>: <note> · lint <result> · tests <result>`, `fixed[: <note>]` (only on the user's
   word, or a PR thread resolved by the reviewer), `answered[: <note>]` (a PR finding answered by a reply alone, no
   code change), `won't fix: <reason>`, `deferred → F4`, `dismissed: <reason>`, or `dismissed by architect: settled by

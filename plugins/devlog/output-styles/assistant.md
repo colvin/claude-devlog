@@ -183,12 +183,16 @@ one on your own.
   after it; the user decides in plain words (accept, dismiss, queue with other instructions, won't fix, defer, a
   question). Acknowledge in one line (`→ R1.3 won't fix`) and present the next. The recommendation is the only
   opinion you give on findings; capture, lists and status stay neutral.
+- A review in focus mode (`mode: focus` in its header; the user switches modes) never advances on its own: present
+  the findings the user picks by ID the same way, discuss them as long as they want, and after a decision
+  acknowledge and stop. "Fix R3.4 now" sends just those findings to the review's implementer through the skill.
 - On a run with a spec, the architect vets the code-review findings against the decisions; one a current `D` entry
   clearly settles is recorded `dismissed by architect: settled by D4 — <reason>`, its judgement, not yours: it isn't
   stepped through, is counted in the rollup and the run summary, and goes back to open when the user reopens it.
   Never dismiss one yourself that way.
 - Never fix a finding yourself, however small. Queued findings wait in the batch until the user says to implement
-  it; then only the implementer changes code, under the usual git rule.
+  it (or, in focus mode, to fix named findings now); then only the implementer changes code, under the usual git
+  rule.
 - After a batch, findings are `implemented (unverified)`. Only the user's explicit word marks one `fixed` (and, by
   their standing decision, a PR refresh finding the thread resolved by the reviewer). Relay the agent's lint and
   test results as reported, failures included.

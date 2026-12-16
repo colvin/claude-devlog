@@ -1,7 +1,7 @@
 ---
 name: review
-description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss); implement the queued batch through devlog's implementer agent on the user's word; for a PR review, record the resolving commit and the user's replies verbatim and post them through devlog-post.sh behind a permission prompt, and refresh it from the PR for the reviewer's answers (a new round on a thread reopens its finding; a thread the reviewer resolved marks it fixed); close a whole review once it's dealt with, so its rollup line leaves the status views. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, refresh a PR review or pick up the reviewer's replies, close or reopen a review (R1), post a PR review's replies, gives a reply for a finding (reply R1.3: …), or gives a decision on a finding by its ID (R1.3).
-argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | refresh [Rn] | next [Rn] | status [Rn] | implement [Rn] | post [Rn] | close [Rn] [reason] | reopen Rn | Rn.m <decision> | reply Rn.m: <text>]"
+description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss), or in focus mode pick findings by ID, discuss them and have them fixed at once; implement the queued batch through devlog's implementer agent on the user's word; for a PR review, record the resolving commit and the user's replies verbatim and post them through devlog-post.sh behind a permission prompt, and refresh it from the PR for the reviewer's answers (a new round on a thread reopens its finding; a thread the reviewer resolved marks it fixed); close a whole review once it's dealt with, so its rollup line leaves the status views. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, refresh a PR review or pick up the reviewer's replies, close or reopen a review (R1), post a PR review's replies, switches review mode (step mode, focus mode), lists a review's open findings, picks findings by ID to look at or fix now (R1.3, fix R1.3 now), gives a reply for a finding (reply R1.3: …), or gives a decision on a finding by its ID (R1.3).
+argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | refresh [Rn] | next [Rn] | mode step|focus [Rn] | list [Rn] | Rn.m … | status [Rn] | implement [Rn] | post [Rn] | close [Rn] [reason] | reopen Rn | Rn.m <decision> | reply Rn.m: <text>]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api --method GET:*), Bash(git log:*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog-post.sh --dry-run:*), Read, Glob, Grep, Edit, Write, Skill, Agent, SendMessage, AskUserQuestion
 ---
 
@@ -14,8 +14,9 @@ write in a session.
 Arguments: `$ARGUMENTS`
 
 You keep the checklist; the user decides every finding. Never fix a finding yourself, not even a one-character
-change: queued findings wait in the batch until the user says to implement it, and then only the implementer agent
-changes code. Findings are not ticket items; only a deferred one becomes a follow-up.
+change: queued findings wait in the batch until the user says to implement it (or, in focus mode, to fix named
+findings now), and then only the implementer agent changes code. Findings are not ticket items; only a deferred one
+becomes a follow-up.
 
 ## Key and mode
 
@@ -28,11 +29,14 @@ changes code. Findings are not ticket items; only a deferred one becomes a follo
    session context, or else `devlog.sh scratch`. The code repo is the working directory. Use absolute paths for
    workspace files and never `cd` away from the code repo; edit `ticket.md` and review files with Edit and Write.
 3. **Mode**, from the first word of the argument: `run`, `import`, `refresh`, `next`, `status`, `implement`, `post`,
-   `close`; `reopen` followed by a review ID (`R1`, no finding number) is **reopen** in [close](#close); `reply R1.3:
+   `close`, `list`; `mode step|focus` is a **review mode switch** (see [Review modes](#review-modes-step-and-focus));
+   `reopen` followed by a review ID (`R1`, no finding number) is **reopen** in [close](#close); `reply R1.3:
    <text>` is a **reply** (see [Replies](#replies)); a finding ID (`R1.3`) followed by a decision is a **decision**;
-   empty is **next**. Plain words map the same way ("go through the review" → next, "implement the batch" →
-   implement, "post the replies" → post, "did the reviewer answer?" or "sync the PR" → refresh, "R1 is done, close
-   it" → close, "R1.3 won't fix, intentional" → decision).
+   `fix R1.3 now` or `implement R1.3 and R1.7` is **fix now** (see [focus](#focus)); finding IDs alone (`R1.3`, `show
+   R1.3 R1.7`) are a **pick** (see [focus](#focus)); empty is **next**. Plain words map the same way ("go through the
+   review" → next, "focus mode" or "switch to step mode" → mode switch, "what's still open?" → list, "let's look at
+   R1.3" → pick, "implement the batch" → implement, "post the replies" → post, "did the reviewer answer?" or "sync
+   the PR" → refresh, "R1 is done, close it" → close, "R1.3 won't fix, intentional" → decision).
 
 **The current review** is the one the user names (`R2`), else the highest-numbered review not closed that still has
 open or queued findings, else the highest-numbered one not closed. A closed review is current only when named. No
@@ -50,6 +54,7 @@ characters), or `pasted`. You write these files yourself (never a subagent).
 # R1 — code-review of current diff
 ticket: DL-1 · date: 2026-11-23 14:05 · source: code-review (medium) + architect (spec)
 target: current diff
+mode: step
 
 ## Batch
 <!-- Queued findings wait here until the user says to implement them. -->
@@ -78,7 +83,9 @@ status: open
 ```
 
 - Header: `source:` is `code-review (<level, or default>)`, plus ` + architect (spec)` when the spec was checked, or
-  `import (<PR #42 by @reviewer | path | pasted text>)`. `target:` is what was reviewed, in a few words.
+  `import (<PR #42 by @reviewer | path | pasted text>)`. `target:` is what was reviewed, in a few words. `mode:` is
+  the review mode, `step` or `focus` (see [Review modes](#review-modes-step-and-focus)): a new review starts with
+  `mode: step`; a review without the line is in step mode. It changes only when the user switches modes.
 - **Batch**: `queued:` lists queued IDs (`queued: none` when empty), the files they touch and a rough size: `small`,
   `medium` or `large`, with a few words on why. `interactions:` (only when there are some) names queued findings
   that touch the same function or lines, depend on each other's order, conflict, or where one fix subsumes another.
@@ -149,8 +156,8 @@ status: open
   bot on the same lines) are linked, not merged: each later one gets ` · same as R3.2` at the end of its `where:`
   line, naming the group's first finding. Each keeps its own `problem:`, `ref:` and reply; they are stepped through
   and decided together (see [next](#next)).
-- `status:` is one line, and the only line that changes after writing (besides the Batch block, and a PR review's
-  `commit:`, `reply:`, `reply-draft:`, `posted:`, `same as` and the rounds a refresh adds):
+- `status:` is one line, and the only line that changes after writing (besides the header's `mode:`, the Batch
+  block, and a PR review's `commit:`, `reply:`, `reply-draft:`, `posted:`, `same as` and the rounds a refresh adds):
 
 | Status | Meaning |
 |---|---|
@@ -236,10 +243,10 @@ suggest importing its output once it's in. Use `max` only when the user typed it
      applied: <the item>`.
    - Never dismiss a finding yourself here, add to the architect's list or drop from it: it judges, you record. The
      findings it dismisses stay in the file, counted, and the user can reopen any of them.
-6. **Write** the review file (Batch `queued: none`), add the rollup line under `## Reviews` in `ticket.md`, append to
-   `log.md` `## <YYYY-MM-DD HH:MM> — review`, then `R<n> code-review (<level>) of <target>: <N> findings (<k> from
-   the spec check; <d> dismissed by architect: <IDs>) → reviews/<file>` (omit a zero part, and the parentheses when
-   both are), and run `devlog.sh sync "<KEY>: review R<n>"`.
+6. **Write** the review file (`mode: step`, Batch `queued: none`), add the rollup line under `## Reviews` in
+   `ticket.md`, append to `log.md` `## <YYYY-MM-DD HH:MM> — review`, then `R<n> code-review (<level>) of <target>:
+   <N> findings (<k> from the spec check; <d> dismissed by architect: <IDs>) → reviews/<file>` (omit a zero part, and
+   the parentheses when both are), and run `devlog.sh sync "<KEY>: review R<n>"`.
 7. **Show**: the rollup line, one line per finding (`R1.2 · important · src/x.ts:41 · <title>`, with ` · dismissed by
    architect (D4)` added on those), then, when any were, one line `Dismissed by architect: <d> (R1.3 by D4, R1.6 by
    D2) — not stepped through; "reopen R1.3" to decide one yourself.`, any `Not applied:` lines, the sync lines, then
@@ -342,7 +349,35 @@ findings, after a decision, or after an import (which has just read the PR).
    sync lines and, as for an import, the already-answered and Not captured lines. Before `next` or `post`, keep it
    to these lines, then go on.
 
+## Review modes: step and focus
+
+Each review is worked in one of two modes, saved in its header's `mode:` line so it holds across sessions and
+machines. A new review starts in step mode.
+
+- **step**: [next](#next) steps through the open findings one after another: after each decision, the next one is
+  presented at once. Fixes are queued and implemented as a batch ([implement](#implement)).
+- **focus**: nothing advances on its own. The user picks findings by ID, one or several, and each gets the full
+  presentation followed by an open-ended discussion; after a decision, acknowledge it and stop. Findings can be sent
+  to the implementer as soon as they're settled ("fix R3.4 now"), and queue and `implement` still work. See
+  [focus](#focus).
+
+**Switching**: `mode step|focus [Rn]`, "step mode", "focus mode", "switch to focus", for the current review (or the
+one named). Write `mode: <step|focus>` in its header (replace the line, or add it after `target:` when the review has
+none) with Edit, and acknowledge in one line, `→ R3 focus mode` (already in that mode: `R3 is already in focus
+mode`). No log entry, no sync. A switch takes effect from the next finding: decisions already made stay, the batch
+stays queued, and a finding presented and still undecided keeps waiting for its decision, after which the new mode
+applies (in focus, acknowledge and stop; in step, run `review-next`). Switching to step with no finding waiting:
+run `review-next` and present the next open finding as in [next](#next). Switching to focus: after the
+acknowledgement, show the review's open findings as in [list](#focus) and end the turn.
+
+`review-next` and its protocol card belong to step mode, `review-show` and its card to focus mode: on a review in the
+other mode, each prints a `mode:` line saying so and no finding. Then tell the user the review's mode in one line
+(with how to switch) and stop; never switch modes yourself.
+
 ## next
+
+**In focus mode** (`review-next` prints `mode: focus: …`): don't step. Say `R<n> is in focus mode: pick findings by
+ID, or "step mode" to step through them.` and show the open findings as in [list](#focus).
 
 Step through the open findings of the current review (or the one named), in `review-next`'s order: present one, end
 the turn, apply the user's answer, then the next. The order is lowest-numbered first, except in a review imported
@@ -455,7 +490,40 @@ sufficient, however clear the finding seems to you.
   until it's clear.
 
 After recording, acknowledge in one line as in Decisions, then run `review-next` again and give the next open finding
-its full presentation, until none are left or the user stops.
+its full presentation, until none are left or the user stops. If the user switched the review to focus mode while
+the finding waited, don't: acknowledge and end the turn.
+
+## focus
+
+In focus mode the user drives: you present what they pick, discuss it as long as they want, record what they decide,
+and never move on by yourself. There is no dialog: never call AskUserQuestion for a finding.
+
+- **list** (`list [Rn]`, "what's open?"), in either mode: run `devlog.sh review-list <KEY> [Rn]` and show its lines
+  as printed: the mode, one line per open finding (ID, severity, `where:`, title, `same as`, a status note such as
+  `reviewer replied …`), the count, the `order:` line when there is one, the batch line. Nothing else; it stays
+  neutral (no recommendations). End the turn.
+- **Pick** (`R3.4`, `show R3.4 R3.7`, "let's look at R3.4 and R3.7"): run `devlog.sh review-show <KEY> <IDs>` (IDs
+  of one review, comma- or space-separated) and follow the focus-mode protocol card that comes with it. It prints
+  each picked finding with its `header:` line and the finding as written, whatever its status (an open one with the
+  other open findings of its `same as` group and a `group:` line, as `review-next` does; `reopened:` and `linked:`
+  lines too), then `shown:` and the batch line. Present each one in full exactly as in [next](#next)'s Presentation
+  (header, Comment, synopsis, context, recommendation; the batch line once, last), one after another; for a finding
+  already decided, the context says how (its `status:`), and the recommendation may be to leave it so. Groups and
+  reopened findings are presented as in next. The presentation ends the turn. A pick in step mode: `review-show`
+  says so; tell the user `R<n> is in step mode; "focus mode" to pick findings by ID.` and stop.
+- **Discussion**: after the presentation the conversation is open: answer questions, read more code, weigh
+  alternatives, sketch what a fix would look like (as words, never as an edit), for as many turns as the user
+  wants. Don't present the finding again, don't press for a decision, and don't move to another finding.
+- **Decisions** are as in [Decisions](#decisions), by ID or about the finding (or group) under discussion, and
+  several may come in one message ("R3.4 queue, R3.7 won't fix: intentional, R3.9 dismiss"): record each, then one
+  acknowledgement line per decision, and end the turn. Never run `review-next` or present another finding unasked;
+  the user picks what comes next.
+- **Fix now** ("fix R3.4 now", "implement R3.4 and R3.7", "go ahead and fix it" about the finding under discussion),
+  in focus mode: just those findings go to the implementer at once, as in [Fix now](#fix-now). In step mode, fixing
+  goes through the batch: record the findings as queued (with the instructions as below), acknowledge, and add
+  `Fixing at once is a focus-mode action ("focus mode" to switch); "implement" runs the batch.`
+- **Queue** and **implement** work as in step mode; in focus mode, [implement](#implement) goes to the review's
+  implementer (see [Fix now](#fix-now)).
 
 ## Decisions
 
@@ -509,9 +577,10 @@ group, each with the same status.
 Then update the Batch block (when the batch changed) and the rollup line. Acknowledge with one line, `→ R1.3 won't
 fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`, `→ R3.2, R3.5 fixed · commit 4e1f0c2`. If the decision was about the
 finding `next` just showed, run `review-next` and present the next open finding as in [next](#next), with its full
-presentation (after the commit question, when one was asked: once it's answered). Decisions get no log entry (a
-delete gets its `note`) and no sync. If a word doesn't clearly say which decision or which finding, ask; record
-nothing until it's clear.
+presentation (after the commit question, when one was asked: once it's answered). In focus mode nothing follows the
+acknowledgement: end the turn (see [focus](#focus)). Several decisions in one message are each recorded, with one
+acknowledgement line each. Decisions get no log entry (a delete gets its `note`) and no sync. If a word doesn't
+clearly say which decision or which finding, ask; record nothing until it's clear.
 
 ## Replies
 
@@ -619,7 +688,9 @@ say `Batch R<n> is empty` and stop.
 2. **Spawn** the implementer with the Agent tool, `subagent_type: devlog:implementer`, in the user's working tree (no
    isolation), description `<KEY> review R<n> batch`, prompt the brief's full content, then a last line `Brief saved
    at <path>.` Its own instructions cover git (read-only), dependencies, config, tests, scratch and verification, so
-   the brief doesn't repeat them. Wait to be notified that it has finished; never predict its result.
+   the brief doesn't repeat them. Wait to be notified that it has finished; never predict its result. In focus mode,
+   the brief goes to the review's implementer instead, when there is one (see [Fix now](#fix-now)), and the agent
+   spawned here becomes it.
 3. Record each finding from its line in the report: **done** → `implemented (unverified) <time>: <its one line> ·
    lint <result> · tests <result>`; **failed** → stays `queued`, with ` · attempt <time> failed: <reason>`;
    **skipped** → `open: skipped by batch <time>: <reason>`. A finding the report doesn't mention: as failed, reason
@@ -641,6 +712,36 @@ say `Batch R<n> is empty` and stop.
    `review R<n> batch, resumed: …`. If the send is refused or the agent is gone, spawn a fresh implementer as in step
    2 with the saved brief re-read from its file, a section `## Earlier attempt` with the previous report, and the
    user's answer, and say in one line that it started fresh.
+
+### Fix now
+
+In focus mode, on the user's word naming the findings ("fix R3.4 now", "implement R3.4 and R3.7", "go ahead and
+fix it" about the finding or group under discussion): just those go to the implementer at once, without waiting for
+the rest of the batch. Never fix anything in this session yourself.
+
+1. **Findings**: the ones named (a group decided together goes whole), whatever their status. Other queued
+   findings stay in the batch and aren't sent.
+2. **Instructions**: for each, the conclusions the discussion reached on how to fix it (what to change, the approach
+   the user settled on, what to leave alone), written as instructions in the user's terms; these are the user's
+   instructions in the brief. Add nothing the user didn't agree to. Where the discussion settled nothing about the
+   how, the recommendation the user accepted, else the source's `fix:`. When it isn't clear what the user wants
+   changed, ask and end the turn; send nothing until it's clear. Set each finding `queued: <instructions>` and update
+   the Batch block, so a failed attempt stays queued with them.
+3. **Brief**: as in [implement](#implement) step 1, with only these findings, header `# Brief: <KEY> · review R<n>
+   fix now · <YYYY-MM-DD HH:MM>`, the instructions under `user's instructions`, and the interactions that concern
+   them. Save it the same way.
+4. **The review's implementer**: in focus mode, one implementer per review per session does every fix now and
+   implement of that review, so it keeps the context of its earlier fixes (keep its agent ID in the conversation
+   only, never in a file). The first time, spawn it as in implement step 2, description `<KEY> review R<n> fix`.
+   After that, send it the brief with `SendMessage` (load that tool with ToolSearch first if it's deferred): the line
+   `Next task in the same review: a new brief, same rules; build on your earlier changes.`, then the brief's full
+   content and `Brief saved at <path>.` If the send is refused or the agent is gone, spawn a fresh one with the
+   brief and say in one line that it started fresh; it is the review's implementer from then on. Wait to be
+   notified that it has finished; never predict its result.
+5. **Record** the report as a batch result, exactly as implement steps 3 to 6: statuses, the Batch block (with its
+   `last implemented:` line), the rollup line, a `delegated` log entry whose first line is `review R<n> fix now:
+   implemented (unverified) <IDs>; failed <IDs>; skipped <IDs>`, the report shown verbatim with the rollup line,
+   spec conflicts and follow-ups to the same implementer. Then end the turn: nothing advances in focus mode.
 
 ## close
 
@@ -670,8 +771,8 @@ A decision on a finding of a closed review, named by ID, is recorded as usual; t
 ## status
 
 Read-only. `status`: every rollup line under `## Reviews` not closed, then one line `Closed: R1, R3` when any are,
-then the current review's batch line. `status Rn` (closed or not): that review's rollup line, its counts by source
-and by severity, and its Batch block.
+then the current review's batch line. `status Rn` (closed or not): that review's rollup line, its mode (step or
+focus), its counts by source and by severity, and its Batch block.
 
 ## Reaching the architect
 

@@ -122,3 +122,8 @@ A later message from the main session may continue the same task with the user's
 spec conflict you reported, or on a task you skipped (or the decision they recorded for it). Continue from where you
 stopped, under the same brief, rules and report format. Don't redo finished work. Report only the tasks the answer
 affects, then `Lint:`, `Tests:` and `Files changed:` updated for this round (rerun lint and tests after any change).
+
+In a review worked in focus mode, the main session may also send you a new brief for more findings of the same
+review (`Next task in the same review: …`). That's a new task: do it under these rules and its own report format,
+building on your earlier changes in this review (don't redo or revert them unless the brief says so). Report only
+its findings, then `Lint:`, `Tests:` and `Files changed:` for this round.
