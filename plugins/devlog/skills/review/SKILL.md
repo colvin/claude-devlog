@@ -289,8 +289,9 @@ adds the finding's protocol card to the context. When it prints `no open finding
 and rollup line.
 
 - **A group** (findings linked by `same as`): `review-next` prints the group's open findings together, each with its
-  header, and a `group:` line. Present them as one: the first one's header, then the others' header lines, one
-  synopsis and context that cover what each thread says (in its own words where they differ), one recommendation.
+  header, and a `group:` line. Present them as one: the first one's header and Comment block, then each other's
+  header line and Comment block, one synopsis and context that cover what each thread says (in its own words where
+  they differ), one recommendation.
   The user's decision applies to every finding in the group (each gets the same status); replies stay per finding.
   A `linked:` line means the finding's group was decided earlier: say how, and recommend the same unless it differs.
 - **Skips**: a skipped finding stays `open` (nothing is written); keep the run's skipped IDs in the conversation
@@ -311,6 +312,11 @@ code, not on the finding's wording alone. In this order:
 ```
 R1.3 · important · code-review · src/import/run.ts:48 (3 of 9; 4 open)
 
+Comment:
+> <the finding's problem: text, exactly as stored>
+> reply @who: <a later comment in the thread, as stored>
+> fix: <the finding's fix: text, exactly as stored>
+
 <synopsis>
 
 <context>
@@ -325,13 +331,19 @@ decide without opening the code or remembering the finding: a presentation of on
 sufficient, however clear the finding seems to you.
 
 - **Header** and **batch line** (last): as `review-next` printed them.
+- **Comment**: the finding as written, so the user reads the source's own words before your synopsis of them; in
+  every review, not only one imported from a PR. `Comment:`, then the `problem:` text (without the `problem:`
+  label) quoted exactly as `review-next` printed it, every stored line as a `> ` line: word for word, including the
+  folded `reply @who: …` lines of a PR thread, each on its own line. Then, when the finding has a `fix:`, its text
+  the same way as a `> fix: …` line (and any lines it runs on to). Never trimmed, shortened, reworded or summed
+  up, however long it is; the "under a screen" guidance below applies to the rest of the presentation, not to it.
 - **Synopsis**: one short paragraph saying what the problem is, in plain words, true to the source's claim. If you
   think the claim is wrong, say so in the recommendation; don't soften the synopsis.
 - **Context**: enough for the problem to make sense to someone who remembers nothing about it: what the code does
   there and why it matters (the failure scenario, who calls it, the spec reference for a spec finding, a queued
   finding it interacts with). Include everything relevant, concisely. Never lean on earlier output ("as above", a bare
   ID): restate what's needed. A few numbered code lines, read from the file, only when they really help. Keep the
-  whole presentation readable in well under a screen; the user finds repeated screenfuls tiring.
+  rest of the presentation readable in well under a screen; the user finds repeated screenfuls tiring.
 - **Recommendation**: a suggested resolution and a justification. Usually a concrete fix (`queue: <fix>`, the fix as
   instructions for the batch agent, which may differ from the source's `fix:`), but `won't fix: <reason>`, `defer` or
   `dismiss: <reason>` when that's the honest call. On a spec finding it may be to keep the code and record the
