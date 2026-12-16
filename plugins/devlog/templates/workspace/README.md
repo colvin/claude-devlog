@@ -106,7 +106,9 @@ ticket in a workspace with a Jira site set; edit or write it by hand otherwise. 
 
 The `branch:` line in a `ticket.md` header is the ticket's code branch, or empty when it isn't known. Nothing here
 records a code repo's git state (commits, uncommitted changes), which would go stale; the plugin never changes code
-repos' git state unless asked.
+repos' git state unless asked. The one exception is a PR review's `commit:` lines (see [Reviews](#reviews)): citing
+the commit that resolved a thread is part of answering PR feedback, and the PR's history isn't rebased during
+review, so the hashes stay valid.
 
 ## Design spec
 
@@ -239,9 +241,11 @@ status: open
 - **where:** is `path:line` in the code repo (or `PR`, or `unknown`), then any of `severity:` (the source's word),
   `source:` (`code-review`, `architect`, `import`), `by:` (the reviewer), `spec:` (`diverges` or `unrecorded
   decision`, with references). **problem:** is the source's own words; **fix:** appears when the source suggests one.
-- **status:** is the only line that changes: `open`, `queued[: <the user's instructions>]`, `implemented
-  (unverified) <time>: <note> · lint <result> · tests <result>`, `fixed[: <note>]` (only on the user's word), `won't
-  fix: <reason>`, `deferred → F4`, `dismissed: <reason>`, or `dismissed by architect: settled by D4 — <reason>`.
+- **status:** is the only line that changes (besides a PR review's ledger lines, below): `open`, `queued[: <the
+  user's instructions>]`, `implemented (unverified) <time>: <note> · lint <result> · tests <result>`, `fixed[:
+  <note>]` (only on the user's word), `answered[: <note>]` (a PR finding answered by a reply alone, no code change),
+  `won't fix: <reason>`, `deferred → F4`, `dismissed: <reason>`, or `dismissed by architect: settled by D4 —
+  <reason>`.
 - On a run for a ticket with a spec, the architect also vets the code-review findings against the current decisions
   and dismisses only those a `D` entry explicitly settles, as `dismissed by architect`. They stay in the file and the
   counts but aren't stepped through; reopening one (`reopen R1.3`) sets it back to `open`. Imported findings aren't
@@ -256,8 +260,8 @@ left out:
 - R1 code-review of current diff (2026-11-23): 9 findings · 3 open · 2 queued · 1 implemented · 2 fixed · 1 won't fix → reviews/R1-2026-11-23-diff.md
 ```
 
-The kind is `code-review`, `code-review + spec` or `import`; the counts end with `dismissed` and `dismissed by
-architect`.
+The kind is `code-review`, `code-review + spec` or `import`; the counts run findings, open, queued, implemented,
+fixed, answered, won't fix, deferred, and end with `dismissed` and `dismissed by architect`.
 
 A review the user is done with is closed: its rollup line is checked off in place and says when and why, and the
 review file stays as it is (its findings keep their statuses). Status views leave closed rollup lines out; reopening
@@ -269,6 +273,52 @@ the review drops `[x]` and the `closed` part.
 
 In `log.md`, a `review` entry records a review run or imported, closed or reopened, and a `delegated` entry records a
 batch implemented.
+
+### PR reviews
+
+A review imported from a GitHub PR is also the ledger for answering it: what each thread is, which commit resolved
+it, the reply to post and where it was posted. It lives here with the rest of the ticket and syncs like it. devlog
+never commits or pushes code. Its findings may carry four more lines: `ref:` right after `where:`, then `commit:`,
+`reply:` (or `reply-draft:`) and `posted:`, in that order, between `fix:` (or `problem:`) and `status:`:
+
+```
+### R3.2 — Retry loop never stops on 4xx
+where: src/client/retry.ts:41 · source: import · by: @reviewer
+ref: thread PRRT_kwDOAbc123 · comment 1873402211
+problem: This retries every non-2xx, including 404s.
+commit: 4e1f0c2
+reply: Good catch, now stops on 4xx other than 429 in {commit}.
+posted: https://github.com/acme/acme-app/pull/42#discussion_r1873455120
+status: fixed
+```
+
+- **ref:** where the finding came from on GitHub, written at import and never changed: an inline thread is `thread
+  <thread node ID> · comment <root comment ID>`; a review body is `review <review ID>`, a conversation comment
+  `pr-comment <comment ID>`. It's how a finding is matched to its thread.
+- **commit:** the code commit that resolved the finding, as a hash (short or full). It's the one exception to
+  keeping code repos' git state out of devlog files: citing the resolving commit is part of answering the reviewer,
+  and the PR isn't rebased during review, so the hash stays valid.
+- **reply:** the reply to post on the thread, in the user's own words, verbatim (recorded with `reply R3.2: <text>`,
+  which approves it). Its line breaks are the user's own (never wrapped); it runs to the next `posted:` or
+  `status:` line. `{commit}` in it is replaced by the finding's `commit:` when it's posted; until there is a
+  `commit:`, such a reply is held back.
+- **reply-draft:** a draft the user asked Claude to write, in place of `reply:` until the user approves it (it then
+  becomes `reply:`). Never posted.
+- **posted:** empty until the reply is posted, then the URL of the posted comment. Delivery is tracked here, apart
+  from the decision: `status:` says what was decided, `posted:` whether the reviewer has been answered. Only
+  `scripts/devlog-post.sh` writes it, right after each reply goes out; it posts only replies of findings decided
+  `fixed`, `won't fix` or `answered` with an empty `posted:`.
+
+A review bot's findings have its login with `[bot]` in `by:` (`by: @greptile-apps[bot]`). Importing the same PR again
+while its review is open appends only the threads and comments the review has no `ref:` for, as new findings.
+
+Findings with one root cause are linked, not merged: the later ones end their `where:` line with ` · same as R3.2`,
+naming the group's first finding. Each keeps its own words, `ref:` and reply; the group is stepped through and
+decided together. A PR review is stepped through by severity (bugs and blockers, then findings without a severity,
+then rule violations, then suggestions and nits), lowest number first within each.
+
+`commit:`, `reply:`, `reply-draft:`, `posted:` and `same as` may change after writing, like `status:`; each line
+appears once it has content (`posted:` may stand empty next to a `reply:`). Other reviews don't use these lines.
 
 ## Deleting entries
 

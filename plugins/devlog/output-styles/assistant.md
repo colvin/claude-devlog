@@ -33,7 +33,9 @@ pick it up later with nothing lost. You assist; you don't steer.
 - Answer questions about the code directly; reading code to answer is fine.
 - The user manages git in code repos by hand. Never write a code repo's git state (branch names in prose, commit
   hashes, uncommitted file lists, ahead/behind) into devlog files (`ticket.md`, `log.md`, `spec/`, `reviews/`): it
-  goes stale. The `branch:` header line is not state; it names the ticket's branch for the mismatch warning. Never
+  goes stale. The `branch:` header line is not state; it names the ticket's branch for the mismatch warning. One
+  exception: a PR review file's `commit:` lines cite the commit that resolved each finding (citing it is part of
+  answering PR feedback, and PRs aren't rebased during review, so the hashes stay valid). Never
   change a code repo's git state (commit, push, pull, fetch, stash, reset, switch or create or delete branches) unless
   the user asks, don't offer to, and tell subagents the same. Read-only git (`status`, `diff`, `log`, `show`, `blame`)
   is fine whenever it serves the task, shown in the conversation, not written to files. Syncing the devlog workspaces,

@@ -105,7 +105,7 @@ leaves the code repo's git to you (see [Code repos are yours](#code-repos-are-yo
 | `/devlog:import [KEY] <path>` | Create a ticket from an existing document tracking it (progress notes, a plan with checkboxes), or add the document's open items to a tracked ticket. The document itself is never changed. | Creates or appends to the ticket; logs an `import` entry; syncs |
 | `/devlog:design [KEY] [path \| sync [scope] \| accept \| plan \| delete <entry> \| request]` | Work on the ticket's design spec through the architect: seed it from an existing design document, get proposed changes or options for a request, record your decision, compare the spec with the code (`sync`, optionally limited to a section or topic) and record the divergences you keep, mark the spec accepted (`accept`), turn it into implementation tasks in Todo (`plan`), delete a mistaken `D`, `V` or qa entry on your word (`delete`), or (no argument) show its outline, status, latest decisions, open questions, open findings and planned item counts. After every design change, proposes matching changes to the planned tasks. See [The design spec](#the-design-spec). | The architect writes `spec/` only after you decide (or when seeding); planned Todo items are written only when you accept them in the dialog; logs `spec` / `decision` / `plan` entries (a delete, a `note`); syncs after seeding, merging or planning |
 | `/devlog:ask [KEY] <question>` | Ask the architect about the ticket's design; it answers from the spec, the decisions and the code | Appends to `spec/qa.md` |
-| `/devlog:review [KEY] [run [target] [level] \| import <source> \| next \| status [Rn] \| implement \| close [Rn] [reason] \| reopen Rn \| Rn.m <decision>]` | Track a code review as a checklist: run code-review (and the architect's spec check) or import a PR's comments, a file or pasted text; step through the findings and decide each; implement the queued batch through the implementer agent; close a review you're done with, so its rollup line leaves the status views. No argument: step through the open findings, each with a recommended resolution, decided in plain words. See [Reviews](#reviews). | Writes `reviews/R<n>-….md` and the rollup line in `ticket.md` (checked off on close); defer adds an `F` item; logs `review` / `delegated` entries; syncs after run and import. The batch agent edits code, never git state |
+| `/devlog:review [KEY] [run [target] [level] \| import <source> \| next \| status [Rn] \| implement \| post [Rn] \| close [Rn] [reason] \| reopen Rn \| Rn.m <decision> \| reply Rn.m: <text>]` | Track a code review as a checklist: run code-review (and the architect's spec check) or import a PR's comments, a file or pasted text; step through the findings and decide each; implement the queued batch through the implementer agent; for a PR review, record the resolving commits and your replies (verbatim) and post the replies (`post`, behind a permission prompt); close a review you're done with, so its rollup line leaves the status views. No argument: step through the open findings, each with a recommended resolution, decided in plain words. See [Reviews](#reviews). | Writes `reviews/R<n>-….md` and the rollup line in `ticket.md` (checked off on close); defer adds an `F` item; logs `review` / `delegated` entries; syncs after run, import and post. The batch agent edits code, never git state; only `devlog-post.sh` writes to GitHub |
 | `/devlog:delegate [KEY] [implement \| analyze] <request \| Tn …>` | Hand code work to the implementer agent or an investigation to the analyst, with a brief built from the ticket files (named Todo items, Where I am, and the spec sections and decisions the items cite, quoted). Shows the agent's report, checks off items it verifiably finished, and passes spec conflicts to you. See [Delegating work](#delegating-work). | Saves the brief in scratch; logs a `delegated` entry; checks off done items (a partial one gets a note); no sync. The implementer edits code, never git state; the analyst changes nothing |
 | `/devlog:implement [KEY] <request \| Tn …>` | Alias for `/devlog:delegate implement` | As `/devlog:delegate` |
 | `/devlog:park [note]` | Rewrites **Where I am** (see [The resume point](#the-resume-point)), marks the ticket `parked`, logs a park entry, syncs | Yes |
@@ -485,15 +485,35 @@ them (`Dismissed by architect: 2 (R1.3 by D4, R1.6 by D2)`) and the rollup line 
 architect`), so you can look; `reopen R1.3` puts one back in the step-through, and any decision you give it by ID
 replaces the architect's. Imported reviews aren't vetted.
 
-**Importing a review.** `/devlog:review import 42` (or a PR URL) reads the PR's review comments with read-only `gh`:
-one finding per inline thread or review comment that raises something, with the reviewer and the location. A file
-path (saved `/code-review` output, a reviewer's notes) or pasted text works the same way. The source is never
-changed, and nothing is ever posted to GitHub.
+**Importing a review.** `/devlog:review import 42` (or `#42`, or a PR URL) reads the PR with read-only `gh`
+(`devlog.sh pr-import`: GraphQL queries and GETs, never a mutation): one finding per unresolved review thread, with
+the reviewer, the location (`(outdated)` when the code under it has changed) and its `ref:`, plus review bodies and
+conversation comments that ask for a change or a question, as `where: PR` findings. Left out: resolved threads,
+threads whose last comment is yours (counted as already answered), bare approvals and "see comments" bodies, your own
+comments, and bots that raise no issue. Review bots such as Greptile are recognised by login (`by:
+@greptile-apps[bot]`); their threads are findings like anyone's, and their summary comment adds only what none of
+their inline threads already says. Running `import 42` again while that PR's review is open refreshes it: only
+threads and comments it has no `ref:` for are added, as new findings at the end; a closed review is left alone and a
+new one started. Threads that raise one issue (a teammate and a review bot on the same bug) are linked rather than
+merged: the later ones get `same as R3.2` on their `where:` line, keep their own words, and are decided together. A
+file path (saved `/code-review` output, a reviewer's notes) or pasted text works too. The source is never changed,
+and importing never posts anything to GitHub.
 
 Both log a `review` entry and sync the workspace. Each finding records where (`path:line`), the problem in the
 source's words, the severity if the source gave one, the source, and a status.
 
-**Stepping through.** `/devlog:review` (or `next`) presents one open finding at a time: a header line (ID, severity,
+**A PR review is the ledger for answering it.** Findings imported from a PR may also carry `ref:` (the GitHub thread
+and root comment, or the review or conversation comment, it came from), `commit:` (the code commit that resolved
+it), `reply:` (the reply to post, in your words verbatim; a draft you asked for waits as `reply-draft:` until you
+approve it) and `posted:` (the posted comment's URL once it's out).
+`posted:` is tracked apart from the status, so a finding can be decided `fixed` and still be waiting for its reply.
+The file lives in the workspace and syncs with it. `commit:` is the one place devlog writes a code repo's git state
+(see [Code repos are yours](#code-repos-are-yours)); devlog itself never commits or pushes code. The format is in
+`templates/workspace/README.md` ("PR reviews").
+
+**Stepping through.** `/devlog:review` (or `next`) presents one open finding at a time (a PR review by severity:
+bugs and blockers, then findings without a severity, then rule violations, then suggestions and nits; others by
+number; findings linked with `same as` come together, as one decision): a header line (ID, severity,
 source, `path:line`, position), a short plain-words synopsis, enough context to follow it without remembering
 anything (what the code does there, why it matters, a few lines of code when they help), and a recommended
 resolution with a brief reason, worked out from the code. This recommendation is the one place devlog offers an
@@ -513,13 +533,35 @@ runs. The same plain words work by ID at any time, outside stepping:
 | "won't fix, intentional" | `won't fix: intentional` |
 | "defer", "R1.3 defer" | a follow-up `F` item naming R1.3 is added to the ticket; status `deferred → F4` |
 | "dismiss, not reachable" | `dismissed: not reachable` |
-| "R1.2 fixed" | `fixed` (only ever on your word) |
+| "R1.2 fixed" | `fixed` (only ever on your word). In a PR review, "R3.2 fixed in 4e1f0c2" also records `commit: 4e1f0c2`; plain "R3.2 fixed" offers the latest commits on the finding's files (read-only `git log`) and asks you which, if any |
+| "answer only", "R3.4 answered" | `answered`: a PR finding settled by a reply alone, no code change |
+| "skip" | stays `open`; offered again once the rest of the run is through |
+| "R3.5 same as R3.2", "unlink R3.5" | links the two into one group (or unlinks it); decided together from then on |
 | "reopen R1.3", "unqueue R1.4" | back to `open` (also for a finding dismissed by the architect) |
 | "delete R1.4, pasted twice", "delete R2" | the finding (or the whole review) is deleted and a `note` logged; only on your word |
 
 Without an ID, a decision applies to the finding just shown, and the next one follows. Findings aren't ticket items
 unless you defer them. On a spec finding, keeping the code as it is ("R1.5: keep Redis, because …", or accepting a
 recommendation to keep it) is a divergence: it goes to the architect through `/devlog:design` like any decision.
+
+**Answering a PR review.** A reply is your words only: `reply R3.2: <text>` records the text exactly as you typed
+it, line breaks included, and that form is your approval; Claude echoes it back verbatim as a receipt and never
+rewords it. Claude drafts a reply only when you ask ("draft a reply for R3.2"), as `reply-draft:`, which becomes
+`reply:` only when you approve it; nothing is ever taken as a reply from a discussion. Write `{commit}` in a reply to
+cite the finding's `commit:`; it's filled in when the reply is posted, and a reply with `{commit}` but no `commit:`
+waits. `/devlog:review post [Rn]` (or "post the replies") first runs a dry run of `scripts/devlog-post.sh`: it checks
+that your local HEAD is the PR's head on GitHub (read with `gh pr view`; no fetch: if you're ahead, push first; if
+the PR is ahead, pull first) and that every cited commit is in HEAD's history, then lists each reply with its full
+text and where it goes. When you say yes, the real run asks for your permission (it is deliberately outside the
+skill's allowed tools), posts with your own `gh` login, and writes each reply's URL to its `posted:` line as soon as
+it's out. It posts only replies (`reply:`, never a draft) of findings decided fixed, won't fix or answered and not
+yet posted: a reply in the thread for an inline comment, a PR comment for a review body or conversation comment. It
+stops if GitHub says you have a pending review on the PR (submit or discard it first). It never resolves a
+teammate's thread; a review bot's threads only when you ask (`--resolve-bot-threads`). It never pushes, pulls or
+commits. During a `/devlog:review` run, a guard hook refuses any other GitHub write from Claude's shell (`gh pr
+comment`, `review`, `merge`, `close` and `edit`, any `gh issue` command, `gh api` calls that aren't GETs, GraphQL
+mutations). The run lasts from the `/devlog:review` command (or Claude starting the review skill for your words)
+through your plain replies, until you start another command or skill; outside it, `gh` calls pass untouched.
 
 **Implementing the batch.** Nothing queued is fixed until you say `implement` (or "implement the batch"). Then the
 implementer agent (see [Delegating work](#delegating-work)) gets the queued findings with their locations and your
@@ -770,8 +812,9 @@ The plugin loads in place from that directory: edits to it take effect at the ne
 | Output style | `output-styles/assistant.md` | Replaces Claude Code's coding-first framing in the main session with the tracker persona and capture rules. Subagents don't inherit it, so delegated coding works normally. `/devlog:enable` and `/devlog:disable` switch it per project. |
 | Agents | `agents/*.md` | The architect (`architect.md`, `devlog:architect`) owns each ticket's design spec; spawned by `/devlog:design`, `/devlog:ask` and `/devlog:review`. The implementer (`implementer.md`) makes code changes, spawned by `/devlog:delegate` and `/devlog:review implement`; the analyst (`analyst.md`) investigates read-only, spawned by `/devlog:delegate`. |
 | Skills | `skills/*/SKILL.md` | The `/devlog:*` commands. Each is a short instruction set Claude follows, calling the script for anything mechanical. |
-| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`), the next review finding to step through (`review-next`), the persona switch (`output-style`). Bash 3.2+, BSD or GNU tools, and `jq` (required: `output-style` edits settings with it, and the SessionStart hook reads its input with it). |
-| Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. PostToolUse on Bash (`devlog.sh hook-post-bash`): after a `review-next` that printed a finding, add its step-through protocol card to the context. |
+| Script | `scripts/devlog.sh` | Config, workspaces and prefix routing, ticket-key parsing, ticket creation, git commit/pull/push per workspace, resume context, the read-only code repo synopsis (`repo-state`), the `/devlog:status` view (`status`), the next review finding to step through (`review-next`), a PR's review threads and comments for import (`pr-import`, read-only `gh`), the persona switch (`output-style`). Bash 3.2+, BSD or GNU tools, and `jq` (required: `output-style` edits settings with it, and the SessionStart hook reads its input with it). |
+| Posting script | `scripts/devlog-post.sh` | `devlog-post.sh KEY Rn [--dry-run] [--resolve-bot-threads]`: posts a PR review's approved replies, the only GitHub write devlog makes (see [Reviews](#reviews), "Answering a PR review"). Reads the review file itself; checks HEAD against the PR's head and the cited commits against HEAD first; writes `posted:` after each reply. Kept out of the review skill's allowed tools (only `--dry-run` is allowed), so every real run asks your permission. Needs `gh`, `git` and `jq`. |
+| Hooks | `hooks/hooks.json` | SessionStart: print the resume context into the session, from the local files. It never syncs or touches the network. PreToolUse on Bash (`devlog.sh hook-pre-bash`): refuse commands that write to GitHub through `gh` (`gh pr comment\|review\|merge\|close\|edit`, `gh issue …`, `gh api` with a non-GET method or with fields and no `--method GET`, GraphQL mutations), parsed from the command string as defence in depth; `devlog-post.sh` makes its own calls out of its sight. PostToolUse on Bash (`devlog.sh hook-post-bash`): after a `review-next` that printed a finding, add its step-through protocol card to the context. |
 | Status pane | `hooks/pane.tsx` (named under `modules` in `hooks/hooks.json`) | A hooks module that runs `devlog.sh status --session=<id>` from the plugin's own folder and draws the result in a pane; `/devlog-pane` toggles it. See [Status pane](#status-pane). |
 | Templates | `templates/` | `ticket.md` for new tickets; `workspace/` seeds a new workspace repo (README, index, inbox, `.gitattributes`). |
 
@@ -787,15 +830,17 @@ file edits by Claude, which is why the permission rules above matter.
 review step-through's protocol card to the context. `/devlog:ticket` does the start-of-session sync and resume;
 `/devlog:park` (or `/devlog:checkpoint`, mid-ticket) does the commit and push. Where hooks are disabled
 (`"disableAllHooks": true`, as in some repos' `.claude/settings.local.json`), use those commands and nothing is lost
-except the automatic resume summary and the step-through's protocol card (the review skill still describes the
-protocol).
+except the automatic resume summary, the step-through's protocol card (the review skill still describes the
+protocol) and the guard against GitHub writes from Claude's shell (the permission prompt for `devlog-post.sh`
+stays).
 
 ### Code repos are yours
 
 You manage git in your code repos by hand. devlog never writes their git state into its files: `ticket.md`, `log.md`,
 the spec and reviews hold no branch names in prose, commit hashes, uncommitted file lists or ahead/behind counts,
 because those go stale. (The `branch:` header in `ticket.md` names the ticket's branch for the mismatch warning; it
-isn't state.) It never changes their git state (commit, push, pull, fetch, stash, reset, switch or create branches) or
+isn't state.) The one exception is a PR review's `commit:` lines, which cite the commit that resolved each finding:
+citing it is part of answering PR feedback, and a PR isn't rebased during review, so the hashes stay valid. It never changes their git state (commit, push, pull, fetch, stash, reset, switch or create branches) or
 offers to, unless you ask. Read-only git (`status`, `diff`, `log`, `show`, `blame`) is fine whenever it helps, with
 the result shown in the conversation: `/devlog:ticket` and `/devlog:status` show a short synopsis (`devlog.sh
 repo-state`, on lines: `repo:` the repository from the origin remote (owner/name; the directory name and `no origin`

@@ -1,8 +1,8 @@
 ---
 name: review
-description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss); implement the queued batch through devlog's implementer agent on the user's word; close a whole review once it's dealt with, so its rollup line leaves the status views. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, close or reopen a review (R1), or gives a decision on a finding by its ID (R1.3).
-argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | next [Rn] | status [Rn] | implement [Rn] | close [Rn] [reason] | reopen Rn | Rn.m <decision>]"
-allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api --method GET:*), Read, Glob, Grep, Edit, Write, Skill, Agent, SendMessage, AskUserQuestion
+description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss); implement the queued batch through devlog's implementer agent on the user's word; for a PR review, record the resolving commit and the user's replies verbatim and post them through devlog-post.sh behind a permission prompt; close a whole review once it's dealt with, so its rollup line leaves the status views. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, close or reopen a review (R1), post a PR review's replies, gives a reply for a finding (reply R1.3: …), or gives a decision on a finding by its ID (R1.3).
+argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | next [Rn] | status [Rn] | implement [Rn] | post [Rn] | close [Rn] [reason] | reopen Rn | Rn.m <decision> | reply Rn.m: <text>]"
+allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api --method GET:*), Bash(git log:*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog-post.sh --dry-run:*), Read, Glob, Grep, Edit, Write, Skill, Agent, SendMessage, AskUserQuestion
 ---
 
 # Reviews
@@ -27,11 +27,11 @@ changes code. Findings are not ticket items; only a deferred one becomes a follo
    `<KEY> isn't tracked` and stop. Reviews are in `<ticket dir>/reviews/`. The scratch directory comes from the
    session context, or else `devlog.sh scratch`. The code repo is the working directory. Use absolute paths for
    workspace files and never `cd` away from the code repo; edit `ticket.md` and review files with Edit and Write.
-3. **Mode**, from the first word of the argument: `run`, `import`, `next`, `status`, `implement`, `close`; `reopen`
-   followed by a review ID (`R1`, no finding number) is **reopen** in [close](#close); a finding ID (`R1.3`)
-   followed by a decision is a **decision**; empty is **next**. Plain words map the same way ("go through the
-   review" → next, "implement the batch" → implement, "R1 is done, close it" → close, "R1.3 won't fix,
-   intentional" → decision).
+3. **Mode**, from the first word of the argument: `run`, `import`, `next`, `status`, `implement`, `post`, `close`;
+   `reopen` followed by a review ID (`R1`, no finding number) is **reopen** in [close](#close); `reply R1.3: <text>`
+   is a **reply** (see [Replies](#replies)); a finding ID (`R1.3`) followed by a decision is a **decision**; empty
+   is **next**. Plain words map the same way ("go through the review" → next, "implement the batch" → implement,
+   "post the replies" → post, "R1 is done, close it" → close, "R1.3 won't fix, intentional" → decision).
 
 **The current review** is the one the user names (`R2`), else the highest-numbered review not closed that still has
 open or queued findings, else the highest-numbered one not closed. A closed review is current only when named. No
@@ -89,7 +89,42 @@ status: open
   | unrecorded decision> (<refs>)`. `problem:` is the source's own words (code-review: summary, then the failure
   scenario), not reworded or shortened; wrap long lines. `fix:` only when the source suggests one. The title is the
   source's short summary if it gave one, else its claim cut to a few words.
-- `status:` is one line, and the only line that changes after writing (besides the Batch block):
+- **PR ledger lines**, only in a review imported from a GitHub PR, which is also the ledger for answering it: `ref:`
+  right after `where:`, then `commit:`, `reply:` (or `reply-draft:`) and `posted:`, in that order, between `fix:`
+  (or `problem:`) and `status:`. Each appears once it has content (`posted:` may stand empty next to a `reply:`):
+  - `ref:` where the finding came from, written at import and never changed: `thread <thread node ID> · comment
+    <root comment ID>` for an inline thread, `review <review ID>` for a review body, `pr-comment <comment ID>` for a
+    conversation comment.
+  - `commit:` the hash (short or full) of the code commit that resolved it. This is the one exception to keeping
+    code repos' git state out of devlog files (citing the resolving commit is part of answering PR feedback; the PR
+    isn't rebased during review, so the hash stays valid). Nowhere else, not in `status:` notes or other reviews.
+  - `reply:` the reply to post, the user's own words verbatim: never reworded, never wrapped; its line breaks are
+    the user's, and it runs to the next `posted:` or `status:` line. Writing it is approving it: only `reply:` is
+    ever posted. `{commit}` in it stands for the finding's `commit:`, filled in when it's posted.
+  - `reply-draft:` a draft reply the user asked you to write, in place of `reply:` until they approve it (then it
+    becomes `reply:`, as approved). Never posted. Same layout as `reply:`.
+  - `posted:` empty until the reply is posted, then the posted comment's URL. Delivery is tracked here, apart from
+    `status:` (what was decided). Only `devlog-post.sh` writes a URL here.
+
+  ```
+  ### R3.2 — Retry loop never stops on 4xx
+  where: src/client/retry.ts:41 · source: import · by: @reviewer
+  ref: thread PRRT_kwDOAbc123 · comment 1873402211
+  problem: This retries every non-2xx, including 404s.
+  commit: 4e1f0c2
+  reply: Good catch, now stops on 4xx other than 429 in {commit}.
+  posted:
+  status: fixed
+  ```
+
+  devlog never commits or pushes code; these lines only record.
+
+  **Groups**: PR findings with one root cause (the same issue raised in several threads, e.g. a teammate and a review
+  bot on the same lines) are linked, not merged: each later one gets ` · same as R3.2` at the end of its `where:`
+  line, naming the group's first finding. Each keeps its own `problem:`, `ref:` and reply; they are stepped through
+  and decided together (see [next](#next)).
+- `status:` is one line, and the only line that changes after writing (besides the Batch block, and a PR review's
+  `commit:`, `reply:`, `reply-draft:`, `posted:` and `same as`):
 
 | Status | Meaning |
 |---|---|
@@ -97,6 +132,7 @@ status: open
 | `queued` / `queued: <instructions>` | in the batch; a failed attempt appends ` · attempt <time> failed: <reason>` |
 | `implemented (unverified) <time>: <note> · lint <result> · tests <result>` | the batch agent changed it; not checked by the user |
 | `fixed` / `fixed: <note>` | the user said so |
+| `answered` / `answered: <note>` | a PR finding answered with a reply only, no code change (a question, an explanation) |
 | `won't fix: <reason>` | real, but staying as it is |
 | `deferred → F4` | promoted to follow-up F4 in `ticket.md` |
 | `dismissed: <reason>` | not a real issue |
@@ -112,7 +148,7 @@ neither on the user's word nor from a batch report; it is always written as the 
 ```
 
 Kind is `code-review` (with the spec checked too: `code-review + spec`) or `import`. Counts in this order: findings,
-open, queued, implemented, fixed, won't fix, deferred, dismissed, dismissed by architect (`2 dismissed by
+open, queued, implemented, fixed, answered, won't fix, deferred, dismissed, dismissed by architect (`2 dismissed by
 architect`); omit zero counts except `open`.
 
 A **closed** review's rollup line is checked off in place and ends with when and why (see [close](#close)):
@@ -184,35 +220,84 @@ suggest importing its output once it's in. Use `max` only when the user typed it
 
 `import <source>`. The source is read-only: never edit, move or delete it, and never write anything to GitHub.
 
-- **A PR**: a number, `#42`, or a GitHub pull request URL. Read it with read-only `gh` only: `gh pr view <n> --json
-  number,title,url,author,reviews,comments`, and inline comments with `gh api --method GET
-  repos/{owner}/{repo}/pulls/<n>/comments --paginate` (always this exact form). Each inline thread is one finding
-  (`where:` its path and `line`, or `original_line` with `(outdated)` added); replies in the thread are folded into
-  its `problem:` as `reply @who: …`. A review body or PR comment raising an issue is a finding with `where: PR`. Skip
-  approvals with no text, pure acknowledgements ("thanks", "done"), and bot comments that raise no issue. `by:` the
-  reviewer; `severity:` only if the comment labels itself (`nit:`, `blocking:`). Never reply, resolve, approve or
-  post.
+- **A PR**: a number, `#42`, or a GitHub pull request URL. Run `devlog.sh pr-import <KEY> <PR>`: it reads the PR
+  with read-only `gh` (GraphQL queries and GETs, never a mutation) and writes the candidates to a file in scratch,
+  printing its header (the PR, `refresh:`, counts) and its path. Read the whole file. It has already left out
+  resolved threads, threads whose last comment is the user's (already answered; listed under `## Not imported` as
+  `last comment yours`), the user's own review bodies and comments, review bodies without text, and, on a refresh,
+  everything the open review already has a `ref:` for. Outdated threads are flagged `(outdated)` in their `where:`,
+  and authors GitHub marks as bots carry `· bot` and a `[bot]` login. From the candidates:
+  - **Each thread** (`### thread …`) is one finding. `where:` its location as given (`(outdated)` kept), then
+    `source: import · by: @<root comment's author as given>` (a bot keeps `[bot]`: `@greptile-apps[bot]`); `ref:`
+    the text after `### `, exactly; `problem:` the root comment in its own words, then the thread's later comments
+    folded in as `reply @who: …` (a comment marked pending is the user's unsent draft: leave it out).
+  - **A review body** (`### review …`) that asks for a change or asks a question is a finding with `where: PR` and
+    `ref: review <id>`. Skip bodies that only approve or point to the inline comments ("LGTM", "see comments", "a
+    few nits inline").
+  - **A conversation comment** (`### pr-comment …`) that raises an issue or asks a question is a finding with
+    `where: PR` and `ref: pr-comment <id>`. Skip acknowledgements ("thanks", "done") and bots that raise no issue
+    (CI, changeset, deploy and other bots).
+  - **Review bots** (Greptile and the like) are told apart by login: a `· bot` author whose threads review the code.
+    Their threads are findings like anyone's. Their summary comment or review body (Greptile's carries `<!--
+    greptile_summary -->`) mostly repeats their inline threads: take from it only the issues that none of that
+    bot's threads covers (same file and same issue), counting the threads under `## Not imported` too; each with the
+    summary's `ref:`. Skip the rest of it (overview, confidence scores, file tables).
+  - **Groups**: findings that raise the same issue with one root cause (the same bug flagged by a teammate and a
+    review bot, one mistake repeated at several lines) are linked with ` · same as R<n>.<m>` at the end of the later
+    ones' `where:` lines, naming the lowest-numbered of them; never merged, each keeps its own words and `ref:`.
+    Link only what is clearly one issue; when unsure, leave them apart. On a refresh, a new finding may link to an
+    existing one.
+  - `severity:` only when the comment labels itself (`nit:`, `blocking:`, a review bot's own label such as `logic:`
+    or `style:`), in its word. `fix:` when the comment suggests one (a suggestion block counts).
+  - `## Not imported` is reference only, never findings. Never reply, resolve, approve or post.
+
+  **Refresh**: when the header says `refresh: R<n> (…)`, the PR already has an open review, and `import` adds to it
+  instead of starting a new one: the new findings are appended at the end of its `## Findings`, numbered on from its
+  highest (`R<n>.<m+1>`, …), status `open`; nothing else in the file changes. With nothing new, say `R<n>:
+  nothing new on PR #<number>` with the header's counts, and write nothing. Otherwise rewrite the rollup line,
+  append to `log.md` `## <YYYY-MM-DD HH:MM> — review`, then `R<n> refresh from PR #<number>: <k> new findings
+  (<first ID>–<last ID>)`, run `devlog.sh sync "<KEY>: review R<n> refresh"`, and show the rollup line, one line per
+  new finding, the sync lines and, as for an import, the already-answered and Not captured lines. A closed review is
+  never refreshed: importing its PR again starts a new review.
 - **A file** (starts with `/`, `~` or `.`, or names an existing file): saved `/code-review` output is captured as in
   run step 3; anything else (a reviewer's notes, a doc), each distinct issue is a finding, in its own words.
 - **Otherwise**, the rest of the argument (or the text the user pasted with the request) is pasted text, read like
   a file.
 
 Then as run steps 6 and 7, with `source: import (…)`, kind `import` in the rollup line (`- R2 import of PR #42
-(2026-11-24): …`), and the log line `R<n> import of <source>: <N> findings → reviews/<file>`. No spec check on
-import, and no vetting against the decisions: every imported finding starts `open`. Anything you couldn't tell was a
-finding or not: list it after the findings as **Not captured**, a few words each.
+(2026-11-24): …`), and the log line `R<n> import of <source>: <N> findings → reviews/<file>`. For a PR, `source:`
+starts `import (PR #<number>` (`import (PR #42 by @reviewer)`): that is how a later import of the same PR finds the
+review to refresh. No spec check on import, and no vetting against the decisions: every imported finding starts
+`open`. For a PR, after the findings, one line `Already answered (last comment yours): <k>` with each thread's
+`path:line` and reviewer, when there are any. Anything you couldn't tell was a finding or not: list it after the
+findings as **Not captured**, a few words each.
 
 ## next
 
-Step through the open findings of the current review (or the one named), lowest-numbered first: present one, end
-the turn, apply the user's answer, then the next. Findings `dismissed by architect` aren't open, so they're never
-stepped through unless the user reopens one. There is no dialog: never call AskUserQuestion for a finding.
+Step through the open findings of the current review (or the one named), in `review-next`'s order: present one, end
+the turn, apply the user's answer, then the next. The order is lowest-numbered first, except in a review imported
+from a PR, which goes by severity: bugs and blockers, then findings without a severity, then rule violations, then
+suggestions and nits, lowest number first within each (`review-next` works it out from `severity:` and says so on an
+`order:` line). Findings `dismissed by architect` aren't open, so they're never stepped through unless the user
+reopens one. There is no dialog: never call AskUserQuestion for a finding.
 
-**For every finding**, run `devlog.sh review-next <KEY>` (add `Rn` when the user named a review) and follow the
-protocol card that comes with it, however earlier replies went. It prints the review file's path, the `header:` line
-(ID, severity, source, `where:`, position `3 of 9; 4 open`), the finding as written and the `batch line:`; devlog's
-PostToolUse hook adds the finding's protocol card to the context. When it prints `no open findings`, say so and show
-its batch line and rollup line.
+**For every finding**, run `devlog.sh review-next <KEY>` (add `Rn` when the user named a review, and
+`--skip=<IDs>` with the findings skipped so far in this pass, comma-separated) and follow the protocol card that
+comes with it, however earlier replies went. It prints the review file's path, the `header:` line (ID, severity,
+source, `where:`, position `3 of 9; 4 open`), the finding as written and the `batch line:`; devlog's PostToolUse hook
+adds the finding's protocol card to the context. When it prints `no open findings`, say so and show its batch line
+and rollup line.
+
+- **A group** (findings linked by `same as`): `review-next` prints the group's open findings together, each with its
+  header, and a `group:` line. Present them as one: the first one's header, then the others' header lines, one
+  synopsis and context that cover what each thread says (in its own words where they differ), one recommendation.
+  The user's decision applies to every finding in the group (each gets the same status); replies stay per finding.
+  A `linked:` line means the finding's group was decided earlier: say how, and recommend the same unless it differs.
+- **Skips**: a skipped finding stays `open` (nothing is written); keep the run's skipped IDs in the conversation
+  only. When `review-next` prints `no open findings left but the skipped ones: …`, the first pass is over: say
+  `Skipped: <IDs>, offered again`, and start a second pass over just those, running `review-next` without the first
+  pass's skips (and with the second pass's own skips). When the second pass ends the same way, the run ends: say
+  `Still open (skipped twice): <IDs>` with the batch line.
 
 **Your thinking is not shown to the user; only reply text is.** The presentation must be a visible text block in your
 reply, written out in full. A presentation worked out in thinking, or summed up there, is never seen, and a turn that
@@ -250,8 +335,9 @@ sufficient, however clear the finding seems to you.
 - **Recommendation**: a suggested resolution and a justification. Usually a concrete fix (`queue: <fix>`, the fix as
   instructions for the batch agent, which may differ from the source's `fix:`), but `won't fix: <reason>`, `defer` or
   `dismiss: <reason>` when that's the honest call. On a spec finding it may be to keep the code and record the
-  divergence (`keep the code: <reason>`). This is the one place you give an opinion on a finding, because the user
-  asked for one here; nowhere else.
+  divergence (`keep the code: <reason>`). On a PR finding that asks a question or needs only an explanation, it may
+  be `answer only` (no code change; the user writes the reply). Never suggest reply text unless the user asks for a
+  draft. This is the one place you give an opinion on a finding, because the user asked for one here; nowhere else.
 
 **2. Applying the answer**, from the user's next message, about the finding just presented:
 
@@ -261,8 +347,11 @@ sufficient, however clear the finding seems to you.
   with the recommendation's reason.
 - **Dismiss** ("dismiss", "not real", with or without a reason): `dismissed: <reason>`, else `dismissed: no reason
   given`.
-- **Anything else** that decides it (queue with other instructions, won't fix with a reason, defer, a divergence):
-  read as a decision under [Decisions](#decisions).
+- **Skip** ("skip", "later", "come back to it"): record nothing; add it (with its group) to this pass's skips, and
+  go on to the next finding.
+- **Anything else** that decides it (queue with other instructions, won't fix with a reason, defer, fixed, answer
+  only, a divergence): read as a decision under [Decisions](#decisions). A reply (`reply R1.3: …`) given with it is
+  recorded too, as in [Replies](#replies); a reply alone doesn't decide the finding.
 - A question about this finding: answer it and end the turn; don't present it again. A decision on another finding
   by ID: record it, acknowledge it, and end the turn; this finding still waits. "Stop" (or the like), or the user
   turning to something else: stop stepping and record nothing for this finding. Unclear: ask, and record nothing
@@ -284,7 +373,23 @@ ID, the decision is about the finding you showed last. For each:
   set `deferred → F<n>`.
 - **dismiss** (reason): `dismissed: <reason>`.
 - **fixed**, only on the user's explicit word for named findings ("R1.2 fixed", "R1.2 and R1.4 are fixed", "all
-  implemented in R1 fixed"): `fixed[: <note>]`. A subagent's report never marks anything fixed.
+  implemented in R1 fixed"): `fixed[: <note>]`. A subagent's report never marks anything fixed. In a PR review, also
+  record the resolving commit as `commit:` (in no other review: there the hash isn't written anywhere):
+  - **With a hash** ("R3.2 fixed in 4e1f0c2"): check it with `git log -1 --format='%h %s' <hash>` (read-only). A
+    commit: write `commit: <hash as the user gave it>`. Not a commit in this repo: record `fixed`, say `<hash> isn't
+    a commit here` and ask for the right one; no `commit:` until it's clear.
+  - **Without one** ("R3.2 fixed"), when the finding has no `commit:` yet: look up candidates with `git log
+    --format='%h %ad %s' --date=short -n 5 -- <the finding's files>` (its `where:` paths; the group's, for a group),
+    newest first. Record `fixed`, then ask in plain words and end the turn: one candidate, `R3.2: resolved by
+    4e1f0c2 (2026-12-15, <subject>)? Yes, another hash, or none.`; several, list them numbered and ask which one
+    (or another hash, or none). `where: PR`, or no candidates: ask for the hash. Write `commit:` only from the
+    user's answer; "none" leaves it out. Never pick a commit yourself.
+  - The commit is the same for every finding in a group decided together.
+- **answer only** ("answer only", "just answer it", "R3.4 answered"), for a PR finding that needs a reply and no code
+  change: `answered[: <note>]`. If it has no `reply:` yet, add to the acknowledgement `(no reply yet: reply R3.4:
+  <your words>)`.
+- **link** ("R3.5 same as R3.2") / **unlink** ("unlink R3.5"), in a PR review: add ` · same as R3.2` to the end of
+  R3.5's `where:` line (naming the group's lowest-numbered finding), or remove it. Statuses don't change.
 - **reopen** / **unqueue**: back to `open`. Reopening a finding `dismissed by architect` puts it in the step-through
   like any open one. Any other decision on it by ID (dismiss, won't fix, queue, …) simply replaces the architect's
   status with the user's.
@@ -299,10 +404,65 @@ ID, the decision is about the finding you showed last. For each:
   skill, then set `won't fix: divergence recorded as D<n>`. That includes its re-plan check: when the ticket has
   planned items, finish the re-plan dialog (and apply what the user accepts) before presenting the next finding.
 
+A decision on a finding of a group decided together (presented as one by `next`) is written to every finding in the
+group, each with the same status.
+
 Then update the Batch block (when the batch changed) and the rollup line. Acknowledge with one line, `→ R1.3 won't
-fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`. If the decision was about the finding `next` just showed, run
-`review-next` and present the next open finding as in [next](#next), with its full presentation. Decisions get no log entry (a delete gets its `note`) and no
-sync. If a word doesn't clearly say which decision or which finding, ask; record nothing until it's clear.
+fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`, `→ R3.2, R3.5 fixed · commit 4e1f0c2`. If the decision was about the
+finding `next` just showed, run `review-next` and present the next open finding as in [next](#next), with its full
+presentation (after the commit question, when one was asked: once it's answered). Decisions get no log entry (a
+delete gets its `note`) and no sync. If a word doesn't clearly say which decision or which finding, ask; record
+nothing until it's clear.
+
+## Replies
+
+Only in a PR review. A reply is the user's words, never yours: you record it, you never write, reword, shorten,
+correct, translate or wrap it.
+
+- **`reply R3.2: <text>`** (any case; a group's IDs or several IDs, `reply R3.2, R3.5: <text>`, give each the same
+  text): write `reply: <text>` in the finding, exactly as the user typed it after the colon, every character and line
+  break kept (a line after the first that starts with `posted:` or `status:` would end it: if the text has one, say
+  so and ask how to change it), plus an empty `posted:` line if there's none. That form is the approval: nothing
+  else is needed before it's posted. It replaces an earlier `reply:` or `reply-draft:`. A finding whose `posted:`
+  already has a URL keeps its reply: say `R3.2's reply is already posted: <URL>`.
+- **Receipt**: echo it back verbatim, `→ R3.2 reply recorded:` then the text exactly as written, in a quote block
+  (each line prefixed `> `), and the note `{commit} → <its commit:, or "no commit: yet; held back until there is
+  one">` when it has `{commit}`. Nothing else (no comment on the wording).
+- **`{commit}`** in a reply stands for the finding's `commit:`; it's filled in only when the reply is posted, so the
+  user can write the reply before the commit exists.
+- **Drafts**, only when the user asks for one ("draft a reply for R3.2"): write `reply-draft: <your draft>` in place
+  of `reply:` and show it in a quote block, ending `Approve it, edit it, or write your own (reply R3.2: …).` On
+  approval ("approve", "use it", "ok"), turn the line into `reply:` with the text exactly as shown; an edit the user
+  gives is applied as they say and shown again for approval. A `reply-draft:` is never posted.
+- Never take a reply from anything else the user says: not from discussing a finding, not from text they're
+  workshopping with you, not from a decision's reason. Only `reply Rn.m: …`, or approving a draft, writes `reply:`.
+  When it's unclear whether something is meant as the reply, ask.
+- Replies get no log entry and no sync.
+
+## post
+
+`post [Rn]`, only on the user's word ("post the replies"); never on your own. The review is the one named, else the
+current review; it must be imported from a PR (its header's `source:` starts `import (PR #`), else say `R<n> isn't a
+PR review; nothing to post` and stop. Run from the code repo of the PR.
+
+1. **Dry run**: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog-post.sh --dry-run <KEY> R<n>` (add
+   `--resolve-bot-threads` when the user asked to resolve the review bots' threads). It checks that local HEAD is
+   the PR's head on GitHub and that every cited commit is in HEAD's history, then lists each reply it would post,
+   with its full text and target, and what it holds back. Show its output verbatim.
+   - A failed check (`push first`, `pull first`, a commit not in HEAD): say so and stop. Never push, pull or fetch
+     for the user; they do it, then ask again.
+   - Nothing to post: say so and stop.
+   - Otherwise end the turn with `Post these <k> replies? The real run asks for your permission.`
+2. **Real run**, when the user says yes: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog-post.sh <KEY> R<n>` with the
+   same flags, exactly as the dry run (minus `--dry-run`). It isn't in this skill's allowed tools, so the user is
+   asked to permit it; a refusal posts nothing: say so and stop. The script reads the review file itself (never pass
+   it IDs or text), posts, and writes each reply's URL to its `posted:` line as it goes. Show its output verbatim.
+3. Append to `log.md` `## <YYYY-MM-DD HH:MM> — review`, then `R<n> replies posted on PR #<number>: <IDs>` (with `;
+   not posted: <IDs> (<reason>)` when any failed or it stopped), and run `devlog.sh sync "<KEY>: review R<n>
+   replies posted"`.
+
+Never post to GitHub any other way: no `gh pr comment`, `gh pr review`, `gh api` writes or GraphQL mutations (devlog's
+guard hook refuses them anyway), and never edit `posted:` yourself.
 
 ## implement
 

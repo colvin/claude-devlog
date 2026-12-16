@@ -52,17 +52,32 @@
 #   status --paths [--session=ID]
 #                            one line: workspaces, scratch, inbox and the current ticket (the session's, else the
 #                            repo's)
-#   review-next [KEY] [Rn]   read-only, for /devlog:review next: the next open finding of review Rn (default: the
+#   review-next [KEY] [Rn] [--skip=Rn.m,...]
+#                            read-only, for /devlog:review next: the next open finding of review Rn (default: the
 #                            highest-numbered review not closed with open or queued findings, else the highest not
 #                            closed) of KEY
 #                            (default: the repo's ticket), with its header line and batch line; with none open, says
-#                            so with the batch and rollup lines. The step-through protocol card comes from the
+#                            so with the batch and rollup lines. Lowest number first; a review imported from a PR by
+#                            severity (bugs and blockers, unlabelled, rule violations, suggestions and nits). Findings
+#                            linked by `same as` print together with a group: line. --skip leaves those findings out
+#                            (says so when only they are open). The step-through protocol card comes from the
 #                            PostToolUse hook (hook-post-bash)
+#   pr-import [KEY] PR       read-only, for /devlog:review import <PR> (a number, #N or URL; needs gh): reads the PR's
+#                            review threads (GraphQL), review bodies and conversation comments, and writes the
+#                            candidates to scratch as pr-KEY-N.md: open threads not yet answered by you (resolved
+#                            ones and those whose last comment is yours left out, outdated ones flagged, bots marked),
+#                            review bodies with text and others' conversation comments. When KEY has an open review
+#                            imported from that PR, leaves out what it already has a ref: line for. Prints the
+#                            file's header (counts) and path
 #   output-style enable|disable [PROJECT-DIR]
 #                            set (enable) or remove (disable) "outputStyle": "devlog:assistant" in the project's
 #                            .claude/settings.local.json (default: $CLAUDE_PROJECT_DIR, else cwd), keeping its other
 #                            keys; disable warns when .claude/settings.json or ~/.claude/settings.json still sets one
 #   hook-start               SessionStart hook: resume from local files (no sync, no network)
+#   hook-pre-bash            PreToolUse hook on Bash: during a /devlog:review run (the session's latest skill or
+#                            slash command is devlog:review), refuse gh commands that write to GitHub (gh pr
+#                            comment|review|merge|close|edit, gh issue, gh api non-GET, GraphQL mutations); PR
+#                            replies go out only through devlog-post.sh. Outside review runs gh passes untouched
 #   hook-post-bash           PostToolUse hook on Bash: after review-next printed a finding, add its protocol card
 #                            to the session's context (additionalContext)
 #
@@ -1178,11 +1193,39 @@ review_has_pending() { grep -qE '^status:[ 	]*(open|queued)([ 	:]|$)' "$1"; }
 # The review numbers closed in ticket.md FILE: rollup lines checked off, `- [x] R<n> ...`.
 review_closed() { section "$1" Reviews | sed -nE 's/^- \[[xX]\][ 	]+R([0-9]+)([ 	].*)?$/\1/p'; }
 
-# Print the first open finding of FILE (review RID) with its header and batch line; or, with none
-# open, say so with the batch line and ROLLUP.
-render_review_next() { # FILE RID ROLLUP
-  awk -v rid="$2" -v rollup="$3" -v file="$1" '
+# Print the next open finding of FILE (review RID) with its header and batch line; or, with none open, say so with the
+# batch line and ROLLUP. The next one is the lowest-numbered, except in a review imported from a PR (header `source:
+# import (PR #…`), which goes by severity tier (bugs and blockers, unlabelled, rule violations, suggestions and nits),
+# lowest number first within a tier. Findings linked by `same as R<n>.<m>` in their where: line are one group: the
+# group's open findings are printed together, after the first. SKIP (IDs, space-separated) are left out; when only
+# they are open, says so instead.
+render_review_next() { # FILE RID ROLLUP [SKIP]
+  awk -v rid="$2" -v rollup="$3" -v file="$1" -v skip=" ${4:-} " '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function has(l, re) { return l ~ ("(^|[^a-z0-9])(" re ")([^a-z0-9]|$)") }
+    function tier(s,   l) {
+      l = tolower(s)
+      if (l == "") return 2
+      if (has(l, "p0|p1|blocker|blocking|blocks|bug|bugs|logic|syntax|critical|security|high|important|major|error|severe|must")) return 1
+      if (has(l, "rule|rules|violation|convention|lint|style|standard|standards|guideline|guidelines")) return 3
+      if (has(l, "nit|nits|nitpick|suggestion|suggest|minor|optional|low|p2|p3|question|info|polish|trivial|consider")) return 4
+      return 2
+    }
+    function attr(w, name,   k, p, j, v) {
+      k = split(w, p, " · ")
+      for (j = 2; j <= k; j++) if (p[j] ~ ("^" name)) { v = p[j]; sub("^" name "[ \t:]*", "", v); return trim(v) }
+      return ""
+    }
+    function root(i,   r, n) { r = i; n = 0; while (same[r] != "" && (same[r] in idx) && idx[same[r]] != r && n++ < 20) r = idx[same[r]]; return r }
+    function sev_of(i,   w) { w = wl[i]; sub(/^where:[ \t]*/, "", w); return attr(w, "severity:") }
+    function header(i, pos,   w, k, p, where, sev, src) {
+      w = wl[i]; sub(/^where:[ \t]*/, "", w)
+      k = split(w, p, " · "); where = trim(p[1])
+      if (where == "") where = "unknown"
+      sev = attr(w, "severity:"); src = attr(w, "source:")
+      return "header: " id[i] (sev != "" ? " · " sev : "") (src != "" ? " · " src : "") " · " where (pos ? " (" i " of " nf "; " nopen " open)" : "")
+    }
+    function bodyof(i,   b) { b = body[i]; while (b ~ /\n\n$/) sub(/\n$/, "", b); return b }
     function batchline(   q, p, k, j, ids, nq, nfl, size, inter, a, out) {
       q = bq; sub(/^queued:[ \t]*/, "", q)
       k = split(q, p, " · "); ids = trim(p[1])
@@ -1199,45 +1242,57 @@ render_review_next() { # FILE RID ROLLUP
       if (inter != "") out = out " · " inter
       return out
     }
+    NR == 2 && /source:[ \t]*import[ \t]*\(PR #/ { bysev = 1 }
     /^## / { sec = trim(substr($0, 4)); cur = 0; next }
     sec == "Batch" { if ($0 ~ /^queued:/) bq = $0; else if ($0 ~ /^interactions:/) bi = $0; next }
-    sec == "Findings" && /^### / { cur = ++nf; body[nf] = $0 "\n"; id[nf] = $2; next }
+    sec == "Findings" && /^### / { cur = ++nf; body[nf] = $0 "\n"; id[nf] = $2; idx[$2] = nf; next }
     cur {
       body[cur] = body[cur] $0 "\n"
-      if ($0 ~ /^where:/ && wl[cur] == "") wl[cur] = $0
+      if ($0 ~ /^where:/ && wl[cur] == "") { wl[cur] = $0; s = $0; sub(/^where:[ \t]*/, "", s); s = attr(s, "same as"); sub(/[ \t].*$/, "", s); same[cur] = s }
       if ($0 ~ /^status:/) st[cur] = $0
     }
     END {
-      for (i = 1; i <= nf; i++) if (st[i] ~ /^status:[ \t]*open([ \t:]|$)/) { nopen++; if (!pick) pick = i }
+      best = ""
+      for (i = 1; i <= nf; i++) {
+        if (st[i] !~ /^status:[ \t]*open([ \t:]|$)/) continue
+        nopen++
+        if (index(skip, " " id[i] " ")) { sk = sk (sk == "" ? "" : ", ") id[i]; continue }
+        cand[i] = 1
+        key = (bysev ? tier(sev_of(i)) * 100000 : 0) + i
+        if (best == "" || key < best) { best = key; pick = i }
+      }
       printf "review: %s (%s)\n", rid, file
       if (!pick) {
-        printf "%s: no open findings (%d finding%s)\n", rid, nf, (nf == 1 ? "" : "s")
+        if (sk != "") printf "%s: no open findings left but the skipped ones: %s (%d finding%s, %d open)\n", rid, sk, nf, (nf == 1 ? "" : "s"), nopen
+        else printf "%s: no open findings (%d finding%s)\n", rid, nf, (nf == 1 ? "" : "s")
         printf "batch line: %s\n", batchline()
         if (rollup != "") printf "rollup: %s\n", rollup
         exit
       }
-      f = id[pick]; w = wl[pick]; sub(/^where:[ \t]*/, "", w)
-      k = split(w, p, " · "); where = trim(p[1]); sev = src = ""
-      for (j = 2; j <= k; j++) {
-        if (p[j] ~ /^severity:/) { sev = p[j]; sub(/^severity:[ \t]*/, "", sev); sev = trim(sev) }
-        else if (p[j] ~ /^source:/) { src = p[j]; sub(/^source:[ \t]*/, "", src); src = trim(src) }
-      }
-      if (where == "") where = "unknown"
-      b = body[pick]; while (b ~ /\n\n$/) sub(/\n$/, "", b)
-      printf "header: %s%s%s · %s (%d of %d; %d open)\n\n", f, (sev != "" ? " · " sev : ""), (src != "" ? " · " src : ""), where, pick, nf, nopen
-      printf "%s\n", b
+      # The group: findings with the same root (via same as), open and not skipped, the root (if so) first.
+      g = root(pick); n = 0
+      if (cand[g]) grp[++n] = g
+      for (i = 1; i <= nf; i++) if (i != g && cand[i] && root(i) == g) grp[++n] = i
+      first = grp[1]
+      printf "%s\n\n", header(first, 1)
+      printf "%s\n", bodyof(first)
+      for (j = 2; j <= n; j++) printf "same group, decided together:\n%s\n\n%s\n", header(grp[j], 0), bodyof(grp[j])
+      if (n > 1) { gl = id[grp[1]]; for (j = 2; j <= n; j++) gl = gl ", " id[grp[j]]; printf "group: %s (one decision for all; each keeps its own reply)\n", gl }
+      if (!cand[g]) printf "linked: same as %s, %s\n", id[g], (st[g] == "" ? "status: unknown" : st[g])
+      if (bysev) printf "order: by severity (bugs and blockers, unlabelled, rule violations, suggestions and nits), lowest number first\n"
       printf "batch line: %s\n", batchline()
     }
   ' "$1"
 }
 
 # The step-through protocol card for finding ID, given to the session by the PostToolUse hook on review-next.
-review_card() { # ID
-  printf 'Protocol for %s (devlog:review next; follow it for this finding and every next one, whatever earlier replies did):\n' "$1"
+review_card() { # ID [GROUP]
+  printf 'Protocol for %s (devlog:review next; follow it for this finding and every next one, whatever earlier replies did):\n' "${2:-$1}"
+  [ -n "${2:-}" ] && printf '0. %s are one group (same as): present them together, one synopsis and context covering each thread'"'"'s words, one recommendation; the decision applies to every one of them, and each keeps its own reply.\n' "$2"
   echo "1. First read the code at the location and its callers (for a spec finding, also the spec section and D entry it cites)."
   echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
   echo "3. The terse style does not apply to the presentation: give enough detail to decide without remembering anything (what the code does there, the failure scenario, why the recommendation). One or two sentences is not sufficient."
-  printf '4. The presentation ends your turn: no dialog, no AskUserQuestion, no tool call after it. The user decides %s in plain words in their next message (accept, dismiss, queue, won'"'"'t fix, defer, a question).\n' "$1"
+  printf '4. The presentation ends your turn: no dialog, no AskUserQuestion, no tool call after it. The user decides %s in plain words in their next message (accept, dismiss, queue, won'"'"'t fix, defer, fixed, answer only, skip, a question).\n' "${2:-$1}"
   echo "5. A question about this finding: answer it and end the turn again, without re-presenting. Once it is decided, run review-next again, and the next finding gets the full presentation."
 }
 
@@ -1247,22 +1302,35 @@ cmd_hook_post_bash() {
   read_hook_input
   case "$HOOK_INPUT" in *review-next*) ;; *) return 0 ;; esac
   have_jq || return 0
-  local cmd out id
+  local cmd out id grp
   cmd=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_input.command // empty | strings' 2>/dev/null)
   printf '%s\n' "$cmd" | grep -qE 'devlog\.sh"?[[:space:]]+review-next' || return 0
   out=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_response | if type == "object" then (.stdout // "") else . end | strings' 2>/dev/null)
   id=$(printf '%s\n' "$out" | sed -nE 's/^header: (R[0-9]+\.[0-9]+)([ 	].*)?$/\1/p' | head -n 1)
   [ -n "$id" ] || id=$(printf '%s\n' "$out" | sed -nE 's/^### (R[0-9]+\.[0-9]+)([ 	].*)?$/\1/p' | head -n 1)
   [ -n "$id" ] || return 0
-  jq -n --arg c "$(review_card "$id")" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
+  grp=$(printf '%s\n' "$out" | sed -nE 's/^group: (R[0-9]+\.[0-9]+(, R[0-9]+\.[0-9]+)+) \(.*$/\1/p' | head -n 1)
+  jq -n --arg c "$(review_card "$id" "$grp")" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
 }
 
 cmd_review_next() {
-  local key="" rn="" tdir f n file="" best="" bestn=-1 hi="" hin=-1 rollup closed any=""
+  local key="" rn="" tdir f n file="" best="" bestn=-1 hi="" hin=-1 rollup closed any="" skip="" s
+  local usage="usage: devlog.sh review-next [KEY] [Rn] [--skip=Rn.m,…]"
   while [ $# -gt 0 ]; do
-    if printf '%s\n' "$1" | grep -qxE "$KEY_RE"; then key=$(upper "$1")
+    s=-
+    case "$1" in
+      --skip=*) s=${1#--skip=} ;;
+      --skip) [ $# -ge 2 ] || { echo "$usage" >&2; return 2; }; shift; s=$1 ;;
+    esac
+    if [ "$s" != - ]; then
+      s=$(printf '%s' "$s" | tr ',' ' ' | tr '[:lower:]' '[:upper:]')
+      for f in $s; do
+        printf '%s\n' "$f" | grep -qxE 'R[0-9]+\.[0-9]+' || { echo "$usage" >&2; return 2; }
+        skip="$skip $f"
+      done
+    elif printf '%s\n' "$1" | grep -qxE "$KEY_RE"; then key=$(upper "$1")
     elif printf '%s\n' "$1" | grep -qxE '[rR][0-9]+'; then rn=${1#?}
-    else echo "usage: devlog.sh review-next [KEY] [Rn]" >&2; return 2; fi
+    else echo "$usage" >&2; return 2; fi
     shift
   done
   [ -n "$key" ] || key=$(ticket_from_path "$PWD")
@@ -1288,7 +1356,157 @@ cmd_review_next() {
   fi
   n=$(review_num "$file"); n=$((10#$n))
   rollup=$(section "$tdir/ticket.md" Reviews | grep -E "^- (\[[ xX]\] )?R$n([ 	]|$)" | head -n 1)
-  render_review_next "$file" "R$n" "$rollup"
+  render_review_next "$file" "R$n" "$rollup" "$skip"
+}
+
+# PR import for /devlog:review import <PR>: read-only (GraphQL queries and REST GETs through gh; never a mutation).
+# Review threads come from GraphQL, the only API with isResolved. Mechanical filtering is done here; judging which
+# comments raise an issue is left to the skill. Writes the candidates to scratch as pr-<KEY>-<n>.md and prints its
+# header block.
+
+# The open (not closed) review of ticket dir TDIR imported from PR N: highest-numbered file whose header says
+# `source: import (PR #N…`. Prints its path, or nothing.
+pr_open_review() { # TDIR N
+  local closed f n best="" bestn=-1
+  closed=" $(review_closed "$1/ticket.md" | tr '\n' ' ')"
+  for f in "$1"/reviews/R[0-9]*-*.md; do
+    [ -f "$f" ] || continue
+    n=$(review_num "$f")
+    printf '%s\n' "$n" | grep -qxE '[0-9]+' || continue
+    case "$closed" in *" $((10#$n)) "*) continue ;; esac
+    sed -n 2p "$f" | grep -qE "source:[ 	]*import[ 	]*\(PR #$2([^0-9]|$)" || continue
+    [ "$n" -gt "$bestn" ] && { bestn=$n; best="$f"; }
+  done
+  [ -n "$best" ] && printf '%s\n' "$best"
+  return 0
+}
+
+# jq program rendering gh's output (--slurpfile meta, threads, reviews, comments; --argjson known: the refs already in
+# the open review, as kind:id) as the candidates file's text.
+# shellcheck disable=SC2016 # jq program
+PR_IMPORT_JQ='
+def who(a): if a == null then "ghost"
+  elif a.__typename == "Bot" and ((a.login | endswith("[bot]")) | not) then a.login + "[bot]"
+  else a.login end;
+def isbot(a): a != null and a.__typename == "Bot";
+def text: (. // "") | gsub("\r\n"; "\n") | sub("\\s+$"; "");
+def gist: text | split("\n") | map(select(test("\\S"))) | (.[0] // "") | if length > 100 then .[0:100] + "…" else . end;
+def known($k): any($known[]; . == $k);
+def loc: (.path // "unknown") + (if (.line // .originalLine) != null then ":" + ((.line // .originalLine) | tostring) else "" end)
+  + (if .isOutdated then " (outdated)" else "" end);
+def comment(c): "----- @" + who(c.author) + " " + ((c.createdAt // "")[0:10])
+  + (if c.state == "PENDING" then " (pending, not submitted)" else "" end) + " -----\n" + (c.body | text);
+
+($meta[0].data.viewer.login) as $me
+| ($meta[0].data.repository.pullRequest) as $p
+| ($threads | map(.data.repository.pullRequest.reviewThreads.nodes[]) | map(
+    .comments.nodes[0] as $root | .latest.nodes[0] as $last
+    | . + {ref: ("thread " + .id + " · comment " + ($root.databaseId | tostring)), by: who($root.author), bot: isbot($root.author),
+           why: (if .isResolved then "resolved"
+                 elif known("thread:" + .id) then "known"
+                 elif $last != null and who($last.author) == $me and $last.state != "PENDING" then "answered"
+                 else "" end)})) as $T
+| ($reviews | map(.[]?) | map(select(.state != "PENDING" and .login != $me))) as $R0
+| ($R0 | map(select(.body | text | test("\\S")))
+    | map(. + {ref: "review \(.id)", why: (if known("review:\(.id)") then "known" else "" end)})) as $R
+| ($comments | map(.[]?) | map(select(.login != $me))
+    | map(. + {ref: "pr-comment \(.id)", why: (if known("pr-comment:\(.id)") then "known" else "" end)})) as $C
+| ($T | map(select(.why == ""))) as $Tn | ($R | map(select(.why == ""))) as $Rn | ($C | map(select(.why == ""))) as $Cn
+| (if $rid == "" then "" else " already in " + $rid end) as $inrid
+| [ "PR #\($p.number) · \($p.title) · \($p.url) · \($p.state | ascii_downcase) · by @\(who($p.author)) · you: @\($me)",
+    (if $rid == "" then "refresh: no (no open review of this PR; a new review)" else "refresh: \($rid) (\($rfile)); only what it has no ref: for" end),
+    "threads: \($T | length) · \($Tn | length) new, \($T | map(select(.why == "resolved")) | length) resolved, \($T | map(select(.why == "answered")) | length) last comment yours"
+      + (if $rid == "" then "" else ", \($T | map(select(.why == "known")) | length)\($inrid)" end),
+    "review bodies: \($Rn | length) new, \(($R0 | length) - ($R | length)) without text"
+      + (if $rid == "" then "" else ", \($R | map(select(.why == "known")) | length)\($inrid)" end),
+    "conversation comments: \($Cn | length) new"
+      + (if $rid == "" then "" else ", \($C | map(select(.why == "known")) | length)\($inrid)" end),
+    "",
+    "## Threads (new)",
+    "",
+    ($Tn[] | "### \(.ref)", "where: \(loc) · by: @\(.by)" + (if .bot then " · bot" else "" end),
+       "url: \(.comments.nodes[0].url)",
+       (if .comments.totalCount > (.comments.nodes | length) then "(first \(.comments.nodes | length) of \(.comments.totalCount) comments)" else empty end),
+       (.comments.nodes[] | comment(.)), ""),
+    "## Review bodies (new)",
+    "",
+    ($Rn[] | "### \(.ref)", "where: PR · by: @\(.login)" + (if .bot then " · bot" else "" end) + " · state: \(.state | ascii_downcase)",
+       "url: \(.url)", (.body | text), ""),
+    "## Conversation comments (new)",
+    "",
+    ($Cn[] | "### \(.ref)", "where: PR · by: @\(.login)" + (if .bot then " · bot" else "" end), "url: \(.url)", (.body | text), ""),
+    "## Not imported",
+    "<!-- For reference only (e.g. a bot summary repeating these threads); never findings. -->",
+    "",
+    ($T[] | select(.why == "answered") | "- last comment yours · \(.ref) · \(loc) · @\(.by): \(.comments.nodes[0].body | gist)"),
+    ($T[] | select(.why == "resolved") | "- resolved · \(.ref) · \(loc) · @\(.by): \(.comments.nodes[0].body | gist)"),
+    ($T[] | select(.why == "known") | "- in \($rid) · \(.ref) · \(loc) · @\(.by): \(.comments.nodes[0].body | gist)"),
+    ($R[] | select(.why == "known") | "- in \($rid) · \(.ref) · @\(.login): \(.body | gist)"),
+    ($C[] | select(.why == "known") | "- in \($rid) · \(.ref) · @\(.login): \(.body | gist)")
+  ] | .[]
+'
+
+cmd_pr_import() {
+  local key="" pr="" repo="" arg tdir rfile="" rid="" tmp out rc=0 known
+  for arg in "$@"; do
+    if printf '%s\n' "$arg" | grep -qxE "$KEY_RE"; then key=$(upper "$arg")
+    elif printf '%s\n' "$arg" | grep -qxE '#?[0-9]+'; then pr=${arg#\#}
+    elif printf '%s\n' "$arg" | grep -qE '^https?://github\.com/[^/]+/[^/]+/pull/[0-9]+'; then
+      repo=$(printf '%s\n' "$arg" | sed -E 's#^https?://github\.com/([^/]+/[^/]+)/pull/.*#\1#')
+      pr=$(printf '%s\n' "$arg" | sed -E 's#^https?://github\.com/[^/]+/[^/]+/pull/([0-9]+).*#\1#')
+    else echo "usage: devlog.sh pr-import [KEY] <PR number | #N | URL>" >&2; return 2; fi
+  done
+  [ -n "$pr" ] || { echo "usage: devlog.sh pr-import [KEY] <PR number | #N | URL>" >&2; return 2; }
+  have_jq || { echo "$JQ_MISSING"; return 1; }
+  command -v gh >/dev/null 2>&1 || { echo "devlog needs the GitHub CLI (gh) to import a PR, and it isn't installed."; return 1; }
+  [ -n "$key" ] || key=$(ticket_from_path "$PWD")
+  [ -n "$key" ] || { echo "No ticket key: name one (devlog.sh pr-import KEY <PR>)."; return 1; }
+  tdir="$(ws_dir "$(ws_for_key "$key")")/tickets/$key"
+  [ -f "$tdir/ticket.md" ] || { echo "$key isn't tracked"; return 1; }
+  if [ -z "$repo" ]; then
+    repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null)
+    [ -n "$repo" ] || { echo "Can't tell which GitHub repository PR $pr is in: run from its clone, or give the PR's URL."; return 1; }
+  fi
+  rfile=$(pr_open_review "$tdir" "$pr")
+  [ -n "$rfile" ] && rid="R$((10#$(review_num "$rfile")))"
+  mkdir -p "$SCRATCH" || return 1
+  tmp="$SCRATCH/.pr-import-$$"
+  out="$SCRATCH/pr-$key-$pr.md"
+  # shellcheck disable=SC2016 # GraphQL variables
+  gh api graphql -F n="$pr" -f owner="${repo%%/*}" -f name="${repo#*/}" -f query='
+query($owner:String!, $name:String!, $n:Int!){ viewer{ login }
+  repository(owner:$owner, name:$name){ pullRequest(number:$n){ number title url state author{ __typename login } } } }' \
+    >"$tmp-meta.json" 2>"$tmp-err" || rc=1
+  # shellcheck disable=SC2016 # GraphQL variables
+  [ $rc -eq 0 ] && { gh api graphql --paginate -F n="$pr" -f owner="${repo%%/*}" -f name="${repo#*/}" -f query='
+query($owner:String!, $name:String!, $n:Int!, $endCursor:String){ repository(owner:$owner, name:$name){ pullRequest(number:$n){
+  reviewThreads(first:100, after:$endCursor){ pageInfo{ hasNextPage endCursor }
+    nodes{ id isResolved isOutdated path line originalLine
+      comments(first:50){ totalCount nodes{ databaseId author{ __typename login } body url createdAt state } }
+      latest: comments(last:1){ nodes{ author{ __typename login } state } } } } } } }' \
+    >"$tmp-threads.json" 2>"$tmp-err" || rc=1; }
+  # shellcheck disable=SC2016 # jq program
+  [ $rc -eq 0 ] && { gh api --method GET "repos/$repo/pulls/$pr/reviews" --paginate \
+    --jq '[.[] | {id, body, state, url: .html_url, login: (.user.login // "ghost"), bot: (.user.type == "Bot")}]' \
+    >"$tmp-reviews.json" 2>"$tmp-err" || rc=1; }
+  # shellcheck disable=SC2016 # jq program
+  [ $rc -eq 0 ] && { gh api --method GET "repos/$repo/issues/$pr/comments" --paginate \
+    --jq '[.[] | {id, body, url: .html_url, login: (.user.login // "ghost"), bot: (.user.type == "Bot")}]' \
+    >"$tmp-comments.json" 2>"$tmp-err" || rc=1; }
+  if [ $rc -ne 0 ]; then
+    echo "Couldn't read PR $pr of $repo with gh:"; sed 's/^/  /' "$tmp-err"
+    rm -f "$tmp"-*; return 1
+  fi
+  known=$( { [ -n "$rfile" ] && sed -nE 's/^ref:[ 	]*(thread|review|pr-comment)[ 	]+([^ 	]+).*$/\1:\2/p' "$rfile"; } | jq -R . | jq -s -c .)
+  if ! jq -n -r --slurpfile meta "$tmp-meta.json" --slurpfile threads "$tmp-threads.json" \
+      --slurpfile reviews "$tmp-reviews.json" --slurpfile comments "$tmp-comments.json" \
+      --argjson known "$known" --arg rid "$rid" --arg rfile "$rfile" "$PR_IMPORT_JQ" >"$out" 2>"$tmp-err"; then
+    echo "Couldn't read gh's output for PR $pr:"; sed 's/^/  /' "$tmp-err"
+    rm -f "$tmp"-* "$out"; return 1
+  fi
+  rm -f "$tmp"-*
+  awk '/^## / { exit } { print }' "$out" | trim_blank
+  echo "candidates: $out"
 }
 
 # Read the hook's JSON stdin (if any) and print a top-level string field (nothing if absent, not a string, or the
@@ -1302,6 +1520,183 @@ hook_field() {
   # shellcheck disable=SC2016 # $k is a jq variable
   printf '%s' "$HOOK_INPUT" | jq -r --arg k "$1" 'if type == "object" and (.[$k] | type) == "string" then .[$k] else empty end' 2>/dev/null
   return 0
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# GitHub write guard (PreToolUse hook on Bash): during a /devlog:review run, refuse gh calls that write to GitHub, so
+# PR replies go out only through scripts/devlog-post.sh, behind the user's permission prompt. Defence in depth, string-parsed: it reads the
+# command as the shell would split it (quotes, escapes, ; & | newlines, subshells, $( ) and backticks) well enough to
+# find each simple command, but it is not a shell. devlog-post.sh's own gh calls run inside the script, out of its
+# sight.
+
+# Split a shell command line (stdin) into simple commands, one per output line, words separated by \037 with quotes
+# removed. A newline inside a quoted word becomes a space.
+# shellcheck disable=SC2016 # awk program
+GUARD_SPLIT_AWK='
+function word() { if (inw) { seg = seg (nw++ ? "\037" : "") w; w = ""; inw = 0 } }
+function cut() { word(); if (nw) print seg; seg = ""; nw = 0 }
+{ s = s (NR > 1 ? "\n" : "") $0 }
+END {
+  n = length(s); q = ""; d = 0
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1); c2 = substr(s, i + 1, 1)
+    if (q == "\047") { if (c == "\047") q = ""; else w = w (c == "\n" ? " " : c); continue }
+    if (c == "$" && c2 == "(" || c == "<" && c2 == "(" || c == ">" && c2 == "(") { cut(); qs[++d] = q; q = ""; i++; continue }
+    if (c == "`") { cut(); if (d > 0 && bt[d]) { q = qs[d]; bt[d] = 0; d-- } else { qs[++d] = q; bt[d] = 1; q = "" }; continue }
+    if (q == "\"") {
+      if (c == "\"") q = ""
+      else if (c == "\\" && c2 ~ /[\\"$`]/) { w = w c2; i++ }
+      else w = w (c == "\n" ? " " : c)
+      continue
+    }
+    if (c == "\\") { if (c2 == "\n") i++; else { w = w c2; inw = 1; i++ }; continue }
+    if (c == "\047" || c == "\"") { q = c; inw = 1; continue }
+    if (c == ")" && d > 0 && !bt[d]) { cut(); q = qs[d]; d--; continue }
+    if (c ~ /[;&|()\n]/) { cut(); continue }
+    if (c ~ /[ \t]/) { word(); continue }
+    w = w c; inw = 1
+  }
+  cut()
+}'
+
+# Print why the command line $1 writes to GitHub through gh, and succeed; fail (print nothing) when it doesn't.
+gh_write_reason() { # COMMAND [DEPTH]
+  local depth=${2:-0} line n i j w a m b method fields input graphql mut t
+  [ "$depth" -le 3 ] || return 1
+  while IFS= read -r line; do
+    t=()
+    IFS=$'\037' read -r -a t <<EOF
+$line
+EOF
+    n=${#t[@]}; i=0
+    # Skip what comes before the command word: assignments, keywords, wrappers and their options.
+    while [ $i -lt $n ]; do
+      w=${t[$i]}
+      case "$w" in
+        [A-Za-z_]*=*) case "${w%%=*}" in *[!A-Za-z0-9_]*) break ;; esac; i=$((i + 1)) ;;
+        command|builtin|exec|nohup|time|nice|'!'|'{'|'}'|then|do|else|elif|if|while|until) i=$((i + 1)) ;;
+        env|sudo|doas|xargs)
+          i=$((i + 1))
+          while [ $i -lt $n ]; do
+            a=${t[$i]}
+            case "$a" in
+              -I|-n|-P|-L|-d|-E|-s|-J|-R|-S|-u|-g|-C|-U) i=$((i + 2)) ;;
+              -*) i=$((i + 1)) ;;
+              [A-Za-z_]*=*) case "${a%%=*}" in *[!A-Za-z0-9_]*) break ;; esac; i=$((i + 1)) ;;
+              *) break ;;
+            esac
+          done ;;
+        *) break ;;
+      esac
+    done
+    [ $i -lt $n ] || continue
+    b=${t[$i]##*/}
+    case "$b" in
+      bash|sh|zsh|dash|ksh)
+        for ((j = i + 1; j < n; j++)); do
+          case "${t[$j]}" in
+            --) break ;;
+            -*c*) [ $((j + 1)) -lt $n ] && gh_write_reason "${t[$((j + 1))]}" $((depth + 1)) && return 0; break ;;
+            -*) ;;
+            *) break ;;
+          esac
+        done
+        continue ;;
+      eval)
+        gh_write_reason "${t[*]:$((i + 1))}" $((depth + 1)) && return 0
+        continue ;;
+      gh) ;;
+      *) continue ;;
+    esac
+    case "${t[$((i + 1))]:-}" in
+      pr)
+        case "${t[$((i + 2))]:-}" in
+          comment|review|merge|close|edit) echo "gh pr ${t[$((i + 2))]}"; return 0 ;;
+        esac ;;
+      issue) echo "gh issue ${t[$((i + 2))]:-}"; return 0 ;;
+      api)
+        method="" fields="" input="" graphql="" mut=""
+        for ((j = i + 2; j < n; j++)); do
+          a=${t[$j]}
+          case "$a" in *[Mm][Uu][Tt][Aa][Tt][Ii][Oo][Nn]*) mut=1 ;; esac
+          case "$a" in
+            -X|--method) j=$((j + 1)); method=${t[$j]:-} ;;
+            --method=*) method=${a#--method=} ;;
+            -X*) method=${a#-X} ;;
+            -f|-F|--field|--raw-field)
+              fields=1; j=$((j + 1))
+              case "${t[$j]:-}" in *[Mm][Uu][Tt][Aa][Tt][Ii][Oo][Nn]*) mut=1 ;; esac ;;
+            --field=*|--raw-field=*|-f*|-F*) fields=1 ;;
+            --input) input=1; j=$((j + 1)) ;;
+            --input=*) input=1 ;;
+            graphql) graphql=1 ;;
+          esac
+        done
+        m=$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')
+        if [ -n "$graphql" ]; then
+          [ -n "$mut" ] && { echo "gh api graphql with a mutation"; return 0; }
+          [ -n "$input" ] && { echo "gh api graphql --input (the query can't be checked for a mutation)"; return 0; }
+        elif [ -n "$m" ]; then
+          case "$m" in GET|HEAD) ;; *) echo "gh api --method $m"; return 0 ;; esac
+        elif [ -n "$fields$input" ]; then
+          echo "gh api with -f/-F/--input and no --method GET (gh sends a POST)"; return 0
+        fi ;;
+    esac
+  done <<EOF
+$(printf '%s\n' "$1" | awk "$GUARD_SPLIT_AWK")
+EOF
+  return 1
+}
+
+# Slash commands that don't start a new task: they leave the session's current skill run as it was.
+GUARD_PASSIVE_COMMANDS=" reload-plugins compact context cost usage model config status statusline hooks memory mcp"
+GUARD_PASSIVE_COMMANDS="$GUARD_PASSIVE_COMMANDS permissions agents output-style help doctor resume rename export ide vim theme "
+
+# Succeed when the session (transcript FILE) is in a /devlog:review run: the skill of the latest user turn that
+# started one is devlog:review. A turn starts one with a slash command (other than GUARD_PASSIVE_COMMANDS) or with the
+# first Skill tool call answering a plain prompt; Skill calls later in the same turn run inside that skill (the
+# review's code-review, an implement hand-off) and leave it current. Plain prompts without one (decisions in the
+# step-through) keep the current skill. Fails (lets gh through) when the transcript is missing or unreadable.
+in_review_run() { # FILE
+  [ -n "$1" ] && [ -r "$1" ] || return 1
+  local cur
+  # Events, one per line: P (a plain user prompt), C<TAB>name (a slash command), S<TAB>name (a Skill tool call).
+  cur=$(jq -R -r '
+    fromjson? | select(type == "object" and (.isSidechain | not) and (.isMeta | not) and (.isCompactSummary | not))
+    | (.message.content? // null) as $c
+    | if .type == "user" and ($c | type) == "string" then
+        if ($c | test("<command-name>")) then
+          ($c | capture("<command-name>/?(?<n>[^<[:space:]]+)</command-name>")? | "C\t" + .n)
+        elif ($c | test("^[[:space:]]*<(local-command-|command-)")) then empty
+        else "P" end
+      elif .type == "user" and ($c | type) == "array" then
+        if any($c[]; type == "object" and .type == "tool_result") then empty else "P" end
+      elif .type == "assistant" and ($c | type) == "array" then
+        $c[] | select(type == "object" and .type == "tool_use" and .name == "Skill")
+        | .input.skill | strings | "S\t" + ltrimstr("/")
+      else empty end
+  ' "$1" 2>/dev/null | awk -F '\t' -v passive="$GUARD_PASSIVE_COMMANDS" '
+    $1 == "P" { started = 0; next }
+    $1 == "C" { if (index(passive, " " $2 " ")) next; cur = $2; started = 1; next }
+    $1 == "S" { if (!started) { cur = $2; started = 1 }; next }
+    END { print cur }
+  ')
+  [ "$cur" = devlog:review ]
+}
+
+# PreToolUse hook on Bash: during a /devlog:review run (see in_review_run), refuse a command that writes to GitHub
+# through gh (see gh_write_reason). Anything else, and every gh call outside a review run, passes untouched.
+cmd_hook_pre_bash() {
+  read_hook_input
+  case "$HOOK_INPUT" in *gh*) ;; *) return 0 ;; esac
+  have_jq || return 0
+  local cmd why
+  cmd=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_input.command // empty | strings' 2>/dev/null)
+  [ -n "$cmd" ] || return 0
+  why=$(gh_write_reason "$cmd") || return 0
+  in_review_run "$(hook_field transcript_path)" || return 0
+  jq -n --arg r "devlog guard: refused \`$why\`, a write to GitHub. devlog posts PR replies only through scripts/devlog-post.sh (/devlog:review post), which asks the user's permission on every real run; other gh writes are refused. Don't work around this guard (no other tool, wrapper or API path). If the user wants this done, tell them what to run in their own terminal." \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1325,8 +1720,10 @@ case "$cmd" in
   resume) cmd_resume "$@" ;;
   status) cmd_status "$@" ;;
   review-next) cmd_review_next "$@" ;;
+  pr-import) cmd_pr_import "$@" ;;
   output-style) cmd_output_style "$@" ;;
   hook-start) cmd_hook_start ;;
   hook-post-bash) cmd_hook_post_bash ;;
+  hook-pre-bash) cmd_hook_pre_bash ;;
   *) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2 ;;
 esac

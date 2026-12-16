@@ -1,5 +1,5 @@
 {
-  "description": "Inject the branch ticket's resume point at session start, from local files (no sync, no network); add review-next's step-through protocol card to context; pane.tsx keeps the status pane beside the chat",
+  "description": "Inject the branch ticket's resume point at session start, from local files (no sync, no network); during a /devlog:review run, refuse gh calls that write to GitHub outside devlog-post.sh; add review-next's step-through protocol card to context; pane.tsx keeps the status pane beside the chat",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,18 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh\" hook-start",
             "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh\" hook-pre-bash",
+            "timeout": 10
           }
         ]
       }
