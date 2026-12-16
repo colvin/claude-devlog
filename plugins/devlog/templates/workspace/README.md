@@ -241,11 +241,12 @@ status: open
 - **where:** is `path:line` in the code repo (or `PR`, or `unknown`), then any of `severity:` (the source's word),
   `source:` (`code-review`, `architect`, `import`), `by:` (the reviewer), `spec:` (`diverges` or `unrecorded
   decision`, with references). **problem:** is the source's own words; **fix:** appears when the source suggests one.
-- **status:** is the only line that changes (besides a PR review's ledger lines, below): `open`, `queued[: <the
-  user's instructions>]`, `implemented (unverified) <time>: <note> · lint <result> · tests <result>`, `fixed[:
-  <note>]` (only on the user's word), `answered[: <note>]` (a PR finding answered by a reply alone, no code change),
-  `won't fix: <reason>`, `deferred → F4`, `dismissed: <reason>`, or `dismissed by architect: settled by D4 —
-  <reason>`.
+- **status:** is the only line that changes (besides a PR review's ledger lines, below): `open` (`open: reviewer
+  replied <date> · was <earlier status>` after a PR refresh reopened it), `queued[: <the user's instructions>]`,
+  `implemented (unverified) <time>: <note> · lint <result> · tests <result>`, `fixed[: <note>]` (only on the user's
+  word, or a PR thread resolved by the reviewer), `answered[: <note>]` (a PR finding answered by a reply alone, no
+  code change), `won't fix: <reason>`, `deferred → F4`, `dismissed: <reason>`, or `dismissed by architect: settled by
+  D4 — <reason>`.
 - On a run for a ticket with a spec, the architect also vets the code-review findings against the current decisions
   and dismisses only those a `D` entry explicitly settles, as `dismissed by architect`. They stay in the file and the
   counts but aren't stepped through; reopening one (`reopen R1.3`) sets it back to `open`. Imported findings aren't
@@ -279,7 +280,8 @@ batch implemented.
 A review imported from a GitHub PR is also the ledger for answering it: what each thread is, which commit resolved
 it, the reply to post and where it was posted. It lives here with the rest of the ticket and syncs like it. devlog
 never commits or pushes code. Its findings may carry four more lines: `ref:` right after `where:`, then `commit:`,
-`reply:` (or `reply-draft:`) and `posted:`, in that order, between `fix:` (or `problem:`) and `status:`:
+`reply:` (or `reply-draft:`) and `posted:`, in that order, between `fix:` (or `problem:`) and `status:`, after the
+thread's later rounds when it has any (below):
 
 ```
 ### R3.2 — Retry loop never stops on 4xx
@@ -310,15 +312,44 @@ status: fixed
   `fixed`, `won't fix` or `answered` with an empty `posted:`.
 
 A review bot's findings have its login with `[bot]` in `by:` (`by: @greptile-apps[bot]`). Importing the same PR again
-while its review is open appends only the threads and comments the review has no `ref:` for, as new findings.
+while its review is open, or `/devlog:review refresh`, refreshes it (it also runs when a step-through of the review
+starts and before replies are posted): threads and comments the review has no `ref:` for become new findings, and
+the threads it has are checked for what changed on GitHub.
+
+**Rounds.** When someone other than you comments on a thread after the last comment its finding holds (the root,
+its `reply @who:` lines and your replies), the refresh carries the exchange on, oldest first, after `fix:` (or
+`problem:`) and before `commit:`: your posted reply becomes a round record, `round 1: <the reply as posted>` and
+`round 1 posted: <its URL>` (a reply you made on GitHub directly is recorded the same way), each new comment from
+someone else is a `reply @who: <its words>` line, verbatim, and fresh empty `reply:` and `posted:` follow. The
+finding is reopened, keeping its earlier decision readable: `open: reviewer replied <date> · was <earlier status>`.
+A deferred finding's `F` item stays open in `ticket.md`; deciding the finding another way asks about it. Round
+records are history and never change; only the current `reply:` is posted.
+
+```
+### R3.2 — Retry loop never stops on 4xx
+where: src/client/retry.ts:41 · source: import · by: @reviewer
+ref: thread PRRT_kwDOAbc123 · comment 1873402211
+problem: This retries every non-2xx, including 404s.
+round 1: Good catch, now stops on 4xx other than 429 in 4e1f0c2.
+round 1 posted: https://github.com/acme/acme-app/pull/42#discussion_r1873455120
+reply @reviewer: 429 from the gateway should back off, not stop. Can you handle that too?
+commit: 4e1f0c2
+reply:
+posted:
+status: open: reviewer replied 2026-12-17 · was fixed
+```
+
+A thread resolved on GitHub by someone other than you marks its finding `fixed: thread resolved on GitHub by @who`
+when it's still open, queued or implemented (your standing decision); a decided finding keeps its status.
 
 Findings with one root cause are linked, not merged: the later ones end their `where:` line with ` · same as R3.2`,
 naming the group's first finding. Each keeps its own words, `ref:` and reply; the group is stepped through and
 decided together. A PR review is stepped through by severity (bugs and blockers, then findings without a severity,
 then rule violations, then suggestions and nits), lowest number first within each.
 
-`commit:`, `reply:`, `reply-draft:`, `posted:` and `same as` may change after writing, like `status:`; each line
-appears once it has content (`posted:` may stand empty next to a `reply:`). Other reviews don't use these lines.
+`commit:`, `reply:`, `reply-draft:`, `posted:` and `same as` may change after writing, like `status:`, and a refresh
+adds rounds; each line appears once it has content (`posted:` may stand empty next to a `reply:`). Other reviews
+don't use these lines.
 
 ## Deleting entries
 

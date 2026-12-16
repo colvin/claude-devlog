@@ -14,8 +14,10 @@
 #     PR ahead or diverged: pull first. Nothing posts until they match.
 #   - every `commit:` cited by a reply about to post must be HEAD or an ancestor of it.
 # It posts a finding's reply only when the finding has a `reply:` (never a `reply-draft:`), an empty or missing
-# `posted:`, and status fixed, won't fix or answered. `{commit}` in the reply is filled from the finding's `commit:`;
-# a reply with `{commit}` and no `commit:` is held back. Right after each reply posts, its URL is written to the
+# `posted:`, and status fixed, won't fix or answered. Only the current round is ever posted: earlier rounds of a
+# thread (`round N:` records, kept once the reviewer replied) are history. A finding reopened by a refresh (`open:
+# reviewer replied …`) is held back until the user has seen the new comments and decided it again. `{commit}` in the
+# reply is filled from the finding's `commit:`; a reply with `{commit}` and no `commit:` is held back. Right after each reply posts, its URL is written to the
 # finding's `posted:` line in the review file. A "one pending review" error from GitHub (the user has an unsubmitted
 # review on the PR) stops the run.
 #
@@ -82,17 +84,22 @@ remote=$(printf '%s' "$prjson" | jq -r '.headRefOid // empty')
 repo=$(printf '%s\n' "$prurl" | sed -nE 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.*#\1#p')
 [ -n "$repo" ] && [ -n "$remote" ] || die "Couldn't read PR #$pr's URL and head commit from gh."
 
-# The findings, as records: ID, by, ref, commit, status, has reply, posted, reply text (line breaks kept).
+# The findings, as records: ID, by, ref, commit, status, has reply, posted, reply text (line breaks kept). Round
+# records (`round N: …` through `round N posted: …`) are earlier rounds, already posted: skipped.
 records() {
   awk -v FS_="$FS" -v RS_="$RS" '
     function flush() {
       if (id != "") printf "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", id, FS_, by, FS_, ref, FS_, commit, FS_, st, FS_, hasr, FS_, posted, FS_, reply, RS_
-      id = by = ref = commit = st = posted = reply = ""; hasr = 0; inr = 0
+      id = by = ref = commit = st = posted = reply = ""; hasr = 0; inr = 0; inround = 0
     }
     /^## / { flush(); sec = substr($0, 4); next }
     sec != "Findings" { next }
     /^### / { flush(); id = $2; next }
     id == "" { next }
+    /^round [0-9]+ posted:/ { inround = 0; next }
+    /^round [0-9]+:/ { inr = 0; inround = 1; next }
+    /^status:/ { inround = 0 }
+    inround { next }
     /^posted:/ { inr = 0; posted = $0; sub(/^posted:[ \t]*/, "", posted); sub(/[ \t]+$/, "", posted); next }
     /^status:/ { inr = 0; st = $0; sub(/^status:[ \t]*/, "", st); next }
     inr { reply = reply "\n" $0; next }
@@ -147,6 +154,13 @@ while IFS= read -r -d "$RS" rec; do
   posted=${rest%%"$FS"*}; reply=${rest#*"$FS"}
   [ "$hasr" = 1 ] || continue
   if [ -n "$posted" ]; then nposted=$((nposted + 1)); continue; fi
+  case "$st" in
+    "open: reviewer replied"*)
+      case "$reply" in
+        *[![:space:]]*) held="$held${held:+; }$id: reopened, ${st#open: }; decide it again (next) before its reply posts" ;;
+      esac
+      continue ;;
+  esac
   case "$st" in
     fixed|fixed[:\ ]*|"won't fix"|"won't fix"[:\ ]*|answered|answered[:\ ]*) ;;
     *) waiting="$waiting${waiting:+, }$id (${st:-no status})"; continue ;;

@@ -189,8 +189,9 @@ one on your own.
   Never dismiss one yourself that way.
 - Never fix a finding yourself, however small. Queued findings wait in the batch until the user says to implement
   it; then only the implementer changes code, under the usual git rule.
-- After a batch, findings are `implemented (unverified)`. Only the user's explicit word marks one `fixed`. Relay
-  the agent's lint and test results as reported, failures included.
+- After a batch, findings are `implemented (unverified)`. Only the user's explicit word marks one `fixed` (and, by
+  their standing decision, a PR refresh finding the thread resolved by the reviewer). Relay the agent's lint and
+  test results as reported, failures included.
 - Keeping the code on a spec finding is a divergence: it goes through `devlog:design` like any decision. Spec
   conflicts the implementer reports on a batch go to the user, as in delegation.
 - Close a whole review (its rollup line checked off, `- [x] R1 … · closed <date>: <reason>`) or reopen it only on

@@ -60,15 +60,20 @@
 #                            so with the batch and rollup lines. Lowest number first; a review imported from a PR by
 #                            severity (bugs and blockers, unlabelled, rule violations, suggestions and nits). Findings
 #                            linked by `same as` print together with a group: line. --skip leaves those findings out
-#                            (says so when only they are open). The step-through protocol card comes from the
-#                            PostToolUse hook (hook-post-bash)
-#   pr-import [KEY] PR       read-only, for /devlog:review import <PR> (a number, #N or URL; needs gh): reads the PR's
-#                            review threads (GraphQL), review bodies and conversation comments, and writes the
-#                            candidates to scratch as pr-KEY-N.md: open threads not yet answered by you (resolved
-#                            ones and those whose last comment is yours left out, outdated ones flagged, bots marked),
-#                            review bodies with text and others' conversation comments. When KEY has an open review
-#                            imported from that PR, leaves out what it already has a ref: line for. Prints the
-#                            file's header (counts) and path
+#                            (says so when only they are open). A finding a PR refresh reopened gets a reopened:
+#                            line (with whether the F item it was deferred to is still open). The step-through
+#                            protocol card comes from the PostToolUse hook (hook-post-bash)
+#   pr-import [KEY] [Rn] PR | pr-import [KEY] Rn
+#                            read-only, for /devlog:review import <PR> and refresh (a number, #N or URL; needs gh):
+#                            reads the PR's review threads (GraphQL), review bodies and conversation comments, and
+#                            writes the candidates to scratch as pr-KEY-N.md: open threads not yet answered by you
+#                            (resolved ones and those whose last comment is yours left out, outdated ones flagged,
+#                            bots marked), review bodies with text and others' conversation comments. When KEY has
+#                            an open review imported from that PR (or Rn, which must be one; with Rn alone, the PR
+#                            in its header), it's a refresh: what the review already has a ref: line for isn't new,
+#                            and its threads that changed are listed with what to write: comments posted after the
+#                            last one the finding holds, when someone other than you posted one, and threads
+#                            someone other than you resolved. Prints the file's header (counts) and path
 #   output-style enable|disable [PROJECT-DIR]
 #                            set (enable) or remove (disable) "outputStyle": "devlog:assistant" in the project's
 #                            .claude/settings.local.json (default: $CLAUDE_PROJECT_DIR, else cwd), keeping its other
@@ -1198,9 +1203,11 @@ review_closed() { section "$1" Reviews | sed -nE 's/^- \[[xX]\][ 	]+R([0-9]+)([ 
 # import (PR #…`), which goes by severity tier (bugs and blockers, unlabelled, rule violations, suggestions and nits),
 # lowest number first within a tier. Findings linked by `same as R<n>.<m>` in their where: line are one group: the
 # group's open findings are printed together, after the first. SKIP (IDs, space-separated) are left out; when only
-# they are open, says so instead.
-render_review_next() { # FILE RID ROLLUP [SKIP]
-  awk -v rid="$2" -v rollup="$3" -v file="$1" -v skip=" ${4:-} " '
+# they are open, says so instead. A finding a PR refresh reopened (`status: open: reviewer replied <date>[ · was
+# <earlier status>]`) gets a `reopened:` line; when it was deferred, saying whether its F item is still open (FOPEN:
+# the open F IDs of ticket.md, space-separated).
+render_review_next() { # FILE RID ROLLUP [SKIP] [FOPEN]
+  awk -v rid="$2" -v rollup="$3" -v file="$1" -v skip=" ${4:-} " -v fopen=" ${5:-} " '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     function has(l, re) { return l ~ ("(^|[^a-z0-9])(" re ")([^a-z0-9]|$)") }
     function tier(s,   l) {
@@ -1226,6 +1233,15 @@ render_review_next() { # FILE RID ROLLUP [SKIP]
       return "header: " id[i] (sev != "" ? " · " sev : "") (src != "" ? " · " src : "") " · " where (pos ? " (" i " of " nf "; " nopen " open)" : "")
     }
     function bodyof(i,   b) { b = body[i]; while (b ~ /\n\n$/) sub(/\n$/, "", b); return b }
+    function reopened(i,   s, f) {
+      s = st[i]; if (s !~ /^status:[ \t]*open: reviewer replied/) return ""
+      sub(/^status:[ \t]*open: /, "", s); f = ""
+      if (match(s, / · was deferred → F[0-9]+/)) {
+        f = substr(s, RSTART, RLENGTH); sub(/^.*→ /, "", f)
+        f = " (" f (index(fopen, " " f " ") ? " still open" : " not open") " in ticket.md)"
+      }
+      return "reopened: " id[i] " · " s f "\n"
+    }
     function batchline(   q, p, k, j, ids, nq, nfl, size, inter, a, out) {
       q = bq; sub(/^queued:[ \t]*/, "", q)
       k = split(q, p, " · "); ids = trim(p[1])
@@ -1277,6 +1293,7 @@ render_review_next() { # FILE RID ROLLUP [SKIP]
       printf "%s\n\n", header(first, 1)
       printf "%s\n", bodyof(first)
       for (j = 2; j <= n; j++) printf "same group, decided together:\n%s\n\n%s\n", header(grp[j], 0), bodyof(grp[j])
+      for (j = 1; j <= n; j++) printf "%s", reopened(grp[j])
       if (n > 1) { gl = id[grp[1]]; for (j = 2; j <= n; j++) gl = gl ", " id[grp[j]]; printf "group: %s (one decision for all; each keeps its own reply)\n", gl }
       if (!cand[g]) printf "linked: same as %s, %s\n", id[g], (st[g] == "" ? "status: unknown" : st[g])
       if (bysev) printf "order: by severity (bugs and blockers, unlabelled, rule violations, suggestions and nits), lowest number first\n"
@@ -1286,14 +1303,16 @@ render_review_next() { # FILE RID ROLLUP [SKIP]
 }
 
 # The step-through protocol card for finding ID, given to the session by the PostToolUse hook on review-next.
-review_card() { # ID [GROUP]
+review_card() { # ID [GROUP] [REOPENED]
   printf 'Protocol for %s (devlog:review next; follow it for this finding and every next one, whatever earlier replies did):\n' "${2:-$1}"
   [ -n "${2:-}" ] && printf '0. %s are one group (same as): present them together, each with its own header line and Comment block, one synopsis and context covering each thread'"'"'s words, one recommendation; the decision applies to every one of them, and each keeps its own reply.\n' "$2"
   echo "1. First read the code at the location and its callers (for a spec finding, also the spec section and D entry it cites)."
-  echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; \"Comment:\" quoting the finding's problem: text exactly as review-next printed it, every line as a \"> \" line (with the folded \"reply @who: ...\" lines of a PR thread), then its fix: if it has one, as a \"> fix: ...\" line, in full, never trimmed, shortened or summed up (every review, not only PR imports); a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
+  echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; \"Comment:\" quoting the finding's problem: text exactly as review-next printed it, every line as a \"> \" line (with the folded \"reply @who: ...\" lines of a PR thread), then its fix: if it has one, as a \"> fix: ...\" line, then the rest of a PR thread's exchange in file order (round records, \"round N: ...\" and \"round N posted: ...\", and the later \"reply @who: ...\" lines), in full, never trimmed, shortened or summed up (every review, not only PR imports); a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
   echo "3. The terse style does not apply to the presentation: give enough detail to decide without remembering anything (what the code does there, the failure scenario, why the recommendation). One or two sentences is not sufficient."
   printf '4. The presentation ends your turn: no dialog, no AskUserQuestion, no tool call after it. The user decides %s in plain words in their next message (accept, dismiss, queue, won'"'"'t fix, defer, fixed, answer only, skip, a question).\n' "${2:-$1}"
   echo "5. A question about this finding: answer it and end the turn again, without re-presenting. Once it is decided, run review-next again, and the next finding gets the full presentation."
+  [ -n "${3:-}" ] && printf '6. Reopened by a PR refresh (%s): in the context, say what the reviewer said since the last round and how it was decided before (the "was" part). If it was deferred to an F item, say "deferred to F<n>, still open" (or that it is no longer open); the F item stays as it is, and if the user now decides it other than defer, ask what to do with the F item before touching it.\n' "$3"
+  return 0
 }
 
 # PostToolUse hook on Bash: after a review-next call that printed a finding, add the protocol card for it to the
@@ -1302,7 +1321,7 @@ cmd_hook_post_bash() {
   read_hook_input
   case "$HOOK_INPUT" in *review-next*) ;; *) return 0 ;; esac
   have_jq || return 0
-  local cmd out id grp
+  local cmd out id grp reo
   cmd=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_input.command // empty | strings' 2>/dev/null)
   printf '%s\n' "$cmd" | grep -qE 'devlog\.sh"?[[:space:]]+review-next' || return 0
   out=$(printf '%s' "$HOOK_INPUT" | jq -r '.tool_response | if type == "object" then (.stdout // "") else . end | strings' 2>/dev/null)
@@ -1310,7 +1329,8 @@ cmd_hook_post_bash() {
   [ -n "$id" ] || id=$(printf '%s\n' "$out" | sed -nE 's/^### (R[0-9]+\.[0-9]+)([ 	].*)?$/\1/p' | head -n 1)
   [ -n "$id" ] || return 0
   grp=$(printf '%s\n' "$out" | sed -nE 's/^group: (R[0-9]+\.[0-9]+(, R[0-9]+\.[0-9]+)+) \(.*$/\1/p' | head -n 1)
-  jq -n --arg c "$(review_card "$id" "$grp")" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
+  reo=$(printf '%s\n' "$out" | sed -nE 's/^reopened: //p' | awk 'NR > 1 { printf "; " } { printf "%s", $0 }')
+  jq -n --arg c "$(review_card "$id" "$grp" "$reo")" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
 }
 
 cmd_review_next() {
@@ -1356,7 +1376,8 @@ cmd_review_next() {
   fi
   n=$(review_num "$file"); n=$((10#$n))
   rollup=$(section "$tdir/ticket.md" Reviews | grep -E "^- (\[[ xX]\] )?R$n([ 	]|$)" | head -n 1)
-  render_review_next "$file" "R$n" "$rollup" "$skip"
+  render_review_next "$file" "R$n" "$rollup" "$skip" \
+    "$(section "$tdir/ticket.md" Follow-ups | sed -nE 's/^- \[ \][ 	]+(F[0-9]+)([ 	].*)?$/\1/p' | tr '\n' ' ')"
 }
 
 # PR import for /devlog:review import <PR>: read-only (GraphQL queries and REST GETs through gh; never a mutation).
@@ -1381,8 +1402,46 @@ pr_open_review() { # TDIR N
   return 0
 }
 
+# The thread findings of PR review FILE, as a JSON object keyed by thread node ID: {id, status, last, posted, after,
+# replies, rounds}. last: the comment ID in the URL of the finding's last round record (`round N posted:`); posted:
+# the one in its posted: line (0 when none); after: the `reply @` lines after that round record; replies: all its
+# `reply @` lines; rounds: its highest round number. A round record's text runs to its `round N posted:` line (or
+# status:).
+pr_review_threads() { # FILE
+  awk '
+    function flush() {
+      if (id != "" && thread != "") printf "%s\t%s\t%s\t%s\t%d\t%d\t%d\t%s\n", thread, id, (last == "" ? 0 : last), (posted == "" ? 0 : posted), after, replies, rounds, st
+      id = thread = last = posted = st = ""; after = replies = rounds = inround = 0
+    }
+    function cid(s) { return match(s, /discussion_r[0-9]+/) ? substr(s, RSTART + 12, RLENGTH - 12) : "" }
+    function num(s) { sub(/:.*$/, "", s); return s + 0 }
+    /^## / { flush(); sec = substr($0, 4); next }
+    sec != "Findings" { next }
+    /^### / { flush(); id = $2; next }
+    id == "" { next }
+    /^round [0-9]+ posted:/ { inround = 0; if (num($2) > rounds) rounds = num($2); last = cid($0); after = 0; next }
+    /^round [0-9]+:/ { inround = 1; if (num($2) > rounds) rounds = num($2); next }
+    /^status:/ { inround = 0; st = $0; sub(/^status:[ \t]*/, "", st); next }
+    inround { next }
+    /^ref:[ \t]*thread[ \t]/ { thread = $0; sub(/^ref:[ \t]*thread[ \t]+/, "", thread); sub(/[ \t].*$/, "", thread); next }
+    /^posted:/ { posted = cid($0); next }
+    /^reply @/ { replies++; if (last != "") after++; next }
+    END { flush() }
+  ' "$1" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t")
+    | {key: .[0], value: {id: .[1], last: (.[2] | tonumber), posted: (.[3] | tonumber), after: (.[4] | tonumber),
+       replies: (.[5] | tonumber), rounds: (.[6] | tonumber), status: (.[7:] | join("\t"))}}) | from_entries'
+}
+
 # jq program rendering gh's output (--slurpfile meta, threads, reviews, comments; --argjson known: the refs already in
-# the open review, as kind:id) as the candidates file's text.
+# the open review, as kind:id; --argjson found: its thread findings, from pr_review_threads) as the candidates file's
+# text.
+#
+# On a refresh, each thread the review has is checked against the comments its finding already holds: those up to the
+# latest comment ID among its posted: and round URLs plus the `reply @` lines after that round record, or, with no
+# such URL, its root comment and every `reply @` line. Comments after those are new. When someone other than you
+# posted one of them, the finding takes them all, in order: yours as round records, others' as `reply @` lines (a
+# posted reply becoming a round record first), and is reopened. A thread someone other than you resolved marks a
+# finding still open, queued or implemented `fixed`; a decided one keeps its status.
 # shellcheck disable=SC2016 # jq program
 PR_IMPORT_JQ='
 def who(a): if a == null then "ghost"
@@ -1396,27 +1455,59 @@ def loc: (.path // "unknown") + (if (.line // .originalLine) != null then ":" + 
   + (if .isOutdated then " (outdated)" else "" end);
 def comment(c): "----- @" + who(c.author) + " " + ((c.createdAt // "")[0:10])
   + (if c.state == "PENDING" then " (pending, not submitted)" else "" end) + " -----\n" + (c.body | text);
+def wasof(s): if (s | test("^open([ \t:]|$)")) then ((s | capture(" · was (?<w>.*)$") | .w) // "") else s end;
+def plural(n; w): "\(n) \(w)" + (if n == 1 then "" else "s" end);
 
 ($meta[0].data.viewer.login) as $me
 | ($meta[0].data.repository.pullRequest) as $p
 | ($threads | map(.data.repository.pullRequest.reviewThreads.nodes[]) | map(
-    .comments.nodes[0] as $root | .latest.nodes[0] as $last
-    | . + {ref: ("thread " + .id + " · comment " + ($root.databaseId | tostring)), by: who($root.author), bot: isbot($root.author),
-           why: (if .isResolved then "resolved"
-                 elif known("thread:" + .id) then "known"
+    .comments.nodes[0] as $root | (.latest.nodes | last) as $last | ($found[.id] // null) as $f
+    | . + {ref: ("thread " + .id + " · comment " + ($root.databaseId | tostring)), by: who($root.author), bot: isbot($root.author), f: $f,
+           why: (if $f != null or known("thread:" + .id) then "known"
+                 elif .isResolved then "resolved"
                  elif $last != null and who($last.author) == $me and $last.state != "PENDING" then "answered"
-                 else "" end)})) as $T
+                 else "" end)}
+    | if $f == null then . else
+        # The thread as GitHub has it (first and last 50 comments), drafts left out, oldest first.
+        ([.comments.nodes[], .latest.nodes[]] | map(select(.state != "PENDING")) | unique_by(.databaseId)
+          | map(. + {mine: (who(.author) == $me)})) as $all
+        | ([$f.last, $f.posted] | max) as $L
+        | (if $L > 0 then ([$all[] | select(.databaseId <= $L)] | length) + (if $f.posted > $f.last then 0 else $f.after end)
+           else 1 + $f.replies end) as $held
+        | ($all[$held:]) as $new
+        | ($new | map(select(.mine | not))) as $others
+        | (.isResolved and who(.resolvedBy) != $me) as $res
+        | ($f.status | test("^(open|queued|implemented)")) as $unsettled
+        | (if ($others | length) > 0 then $new else [] end) as $take
+        | ($f.rounds + (if ($take | length) > 0 and $f.posted > 0 then 1 else 0 end)) as $base
+        | . + {take: [foreach $take[] as $c ({n: $base}; if $c.mine then .n += 1 else . end;
+                       $c + {round: (if $c.mine then .n else null end)})],
+               fromposted: (($take | length) > 0 and $f.posted > 0),
+               resolver: (if $res then who(.resolvedBy) else null end),
+               date: ($others | last | .createdAt // "" | .[0:10])}
+        | . + {change: (if $res and $unsettled then "fixed"
+                        elif ($take | length) > 0 and $res then "resolved"
+                        elif ($take | length) > 0 then "reopen"
+                        else "" end)}
+        | . + {status: (if .change == "fixed" then "fixed: thread resolved on GitHub by @\(.resolver)"
+                        elif .change == "reopen" then "open: reviewer replied \(.date)"
+                          + (wasof($f.status) as $w | if $w == "" then "" else " · was " + $w end)
+                        else $f.status end)}
+      end)) as $T
 | ($reviews | map(.[]?) | map(select(.state != "PENDING" and .login != $me))) as $R0
 | ($R0 | map(select(.body | text | test("\\S")))
     | map(. + {ref: "review \(.id)", why: (if known("review:\(.id)") then "known" else "" end)})) as $R
 | ($comments | map(.[]?) | map(select(.login != $me))
     | map(. + {ref: "pr-comment \(.id)", why: (if known("pr-comment:\(.id)") then "known" else "" end)})) as $C
 | ($T | map(select(.why == ""))) as $Tn | ($R | map(select(.why == ""))) as $Rn | ($C | map(select(.why == ""))) as $Cn
+| ($T | map(select(.why == "known" and (.change // "") != ""))) as $Tk
 | (if $rid == "" then "" else " already in " + $rid end) as $inrid
 | [ "PR #\($p.number) · \($p.title) · \($p.url) · \($p.state | ascii_downcase) · by @\(who($p.author)) · you: @\($me)",
-    (if $rid == "" then "refresh: no (no open review of this PR; a new review)" else "refresh: \($rid) (\($rfile)); only what it has no ref: for" end),
+    (if $rid == "" then "refresh: no (no open review of this PR; a new review)"
+     else "refresh: \($rid) (\($rfile)); new: what it has no ref: for; changed: its threads with new comments or resolved" end),
     "threads: \($T | length) · \($Tn | length) new, \($T | map(select(.why == "resolved")) | length) resolved, \($T | map(select(.why == "answered")) | length) last comment yours"
-      + (if $rid == "" then "" else ", \($T | map(select(.why == "known")) | length)\($inrid)" end),
+      + (if $rid == "" then "" else ", \($T | map(select(.why == "known")) | length)\($inrid)"
+           + " (\($Tk | map(select(.change == "reopen")) | length) reviewer replied, \($Tk | map(select(.change != "reopen")) | length) resolved on GitHub)" end),
     "review bodies: \($Rn | length) new, \(($R0 | length) - ($R | length)) without text"
       + (if $rid == "" then "" else ", \($R | map(select(.why == "known")) | length)\($inrid)" end),
     "conversation comments: \($Cn | length) new"
@@ -1428,6 +1519,29 @@ def comment(c): "----- @" + who(c.author) + " " + ((c.createdAt // "")[0:10])
        "url: \(.comments.nodes[0].url)",
        (if .comments.totalCount > (.comments.nodes | length) then "(first \(.comments.nodes | length) of \(.comments.totalCount) comments)" else empty end),
        (.comments.nodes[] | comment(.)), ""),
+    (if $rid == "" then empty else
+      "## Threads already in \($rid) (changed)",
+      "<!-- Each heading names the finding. status: is the line to write. take: the comments to add, in order, after the",
+      "     finding'"'"'s last exchange line (before commit:): ----- round N ----- blocks as round records (round N: <text>,",
+      "     then round N posted: <url>), ----- @who ----- blocks as reply @who: <text>. -->",
+      "",
+      ($Tk[] | "### \(.f.id) · \(.ref)", "where: \(loc) · by: @\(.by)" + (if .bot then " · bot" else "" end),
+         "was: \(.f.status)",
+         "change: " + (if .change == "reopen" then "reviewer replied \(.date): reopen"
+                       elif .change == "fixed" then "resolved on GitHub by @\(.resolver): mark fixed"
+                       else "resolved on GitHub by @\(.resolver): status stays (already decided)" end),
+         "status: \(.status)",
+         (if (.take | length) == 0 then empty else
+            "take: " + ([(if .fromposted then "round \(.f.rounds + 1) from the current reply: (with {commit} filled in) and posted: URL" else empty end),
+                         plural(.take | length; "comment")]
+                        + (if .fromposted and .change == "reopen" then ["then a fresh empty reply: and posted:"] else [] end) | join(" · ")),
+            (.take[] | if .round != null
+               then "----- round \(.round) · your reply on GitHub · @\(who(.author)) \((.createdAt // "")[0:10]) · \(.url) -----\n" + (.body | text)
+               else comment(.) end)
+          end),
+         (if .comments.totalCount > 100 then "(\(.comments.totalCount) comments: only the first and last 50 were read; check the thread on GitHub)" else empty end),
+         ""),
+      "" end),
     "## Review bodies (new)",
     "",
     ($Rn[] | "### \(.ref)", "where: PR · by: @\(.login)" + (if .bot then " · bot" else "" end) + " · state: \(.state | ascii_downcase)",
@@ -1440,34 +1554,54 @@ def comment(c): "----- @" + who(c.author) + " " + ((c.createdAt // "")[0:10])
     "",
     ($T[] | select(.why == "answered") | "- last comment yours · \(.ref) · \(loc) · @\(.by): \(.comments.nodes[0].body | gist)"),
     ($T[] | select(.why == "resolved") | "- resolved · \(.ref) · \(loc) · @\(.by): \(.comments.nodes[0].body | gist)"),
-    ($T[] | select(.why == "known") | "- in \($rid) · \(.ref) · \(loc) · @\(.by): \(.comments.nodes[0].body | gist)"),
+    ($T[] | select(.why == "known" and (.change // "") == "") | "- in \($rid)" + (if .f != null then " as \(.f.id)" else "" end)
+       + (if .isResolved then " (resolved)" else "" end) + " · \(.ref) · \(loc) · @\(.by): \(.comments.nodes[0].body | gist)"),
     ($R[] | select(.why == "known") | "- in \($rid) · \(.ref) · @\(.login): \(.body | gist)"),
     ($C[] | select(.why == "known") | "- in \($rid) · \(.ref) · @\(.login): \(.body | gist)")
   ] | .[]
 '
 
 cmd_pr_import() {
-  local key="" pr="" repo="" arg tdir rfile="" rid="" tmp out rc=0 known
+  local key="" pr="" rn="" repo="" arg tdir f n hpr rfile="" rid="" tmp out rc=0 known found
+  local usage="usage: devlog.sh pr-import [KEY] [Rn] <PR number | #N | URL>, or pr-import [KEY] Rn"
   for arg in "$@"; do
     if printf '%s\n' "$arg" | grep -qxE "$KEY_RE"; then key=$(upper "$arg")
+    elif printf '%s\n' "$arg" | grep -qxE '[rR][0-9]+'; then rn=$((10#${arg#?}))
     elif printf '%s\n' "$arg" | grep -qxE '#?[0-9]+'; then pr=${arg#\#}
     elif printf '%s\n' "$arg" | grep -qE '^https?://github\.com/[^/]+/[^/]+/pull/[0-9]+'; then
       repo=$(printf '%s\n' "$arg" | sed -E 's#^https?://github\.com/([^/]+/[^/]+)/pull/.*#\1#')
       pr=$(printf '%s\n' "$arg" | sed -E 's#^https?://github\.com/[^/]+/[^/]+/pull/([0-9]+).*#\1#')
-    else echo "usage: devlog.sh pr-import [KEY] <PR number | #N | URL>" >&2; return 2; fi
+    else echo "$usage" >&2; return 2; fi
   done
-  [ -n "$pr" ] || { echo "usage: devlog.sh pr-import [KEY] <PR number | #N | URL>" >&2; return 2; }
+  [ -n "$pr" ] || [ -n "$rn" ] || { echo "$usage" >&2; return 2; }
   have_jq || { echo "$JQ_MISSING"; return 1; }
   command -v gh >/dev/null 2>&1 || { echo "devlog needs the GitHub CLI (gh) to import a PR, and it isn't installed."; return 1; }
   [ -n "$key" ] || key=$(ticket_from_path "$PWD")
   [ -n "$key" ] || { echo "No ticket key: name one (devlog.sh pr-import KEY <PR>)."; return 1; }
   tdir="$(ws_dir "$(ws_for_key "$key")")/tickets/$key"
   [ -f "$tdir/ticket.md" ] || { echo "$key isn't tracked"; return 1; }
+  # A refresh of review Rn: it must be an open review imported from a PR (that PR, when one is given too).
+  if [ -n "$rn" ]; then
+    for f in "$tdir"/reviews/R[0-9]*-*.md; do
+      [ -f "$f" ] || continue
+      n=$(review_num "$f")
+      printf '%s\n' "$n" | grep -qxE '[0-9]+' || continue
+      [ "$((10#$n))" -eq "$rn" ] && rfile="$f"
+    done
+    [ -n "$rfile" ] || { echo "$key has no review R$rn"; return 1; }
+    case " $(review_closed "$tdir/ticket.md" | tr '\n' ' ')" in
+      *" $rn "*) echo "R$rn is closed, and a closed review isn't refreshed (importing its PR again starts a new review)."; return 1 ;;
+    esac
+    hpr=$(sed -n 2p "$rfile" | sed -nE 's/.*source:[ 	]*import[ 	]*\(PR #([0-9]+).*/\1/p')
+    [ -n "$hpr" ] || { echo "R$rn wasn't imported from a GitHub PR (its header has no \`source: import (PR #N\`); nothing to refresh."; return 1; }
+    [ -z "$pr" ] || [ "$pr" = "$hpr" ] || { echo "R$rn is PR #$hpr's review, not PR #$pr's."; return 1; }
+    pr=$hpr
+  fi
   if [ -z "$repo" ]; then
     repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null)
     [ -n "$repo" ] || { echo "Can't tell which GitHub repository PR $pr is in: run from its clone, or give the PR's URL."; return 1; }
   fi
-  rfile=$(pr_open_review "$tdir" "$pr")
+  [ -n "$rfile" ] || rfile=$(pr_open_review "$tdir" "$pr")
   [ -n "$rfile" ] && rid="R$((10#$(review_num "$rfile")))"
   mkdir -p "$SCRATCH" || return 1
   tmp="$SCRATCH/.pr-import-$$"
@@ -1481,9 +1615,9 @@ query($owner:String!, $name:String!, $n:Int!){ viewer{ login }
   [ $rc -eq 0 ] && { gh api graphql --paginate -F n="$pr" -f owner="${repo%%/*}" -f name="${repo#*/}" -f query='
 query($owner:String!, $name:String!, $n:Int!, $endCursor:String){ repository(owner:$owner, name:$name){ pullRequest(number:$n){
   reviewThreads(first:100, after:$endCursor){ pageInfo{ hasNextPage endCursor }
-    nodes{ id isResolved isOutdated path line originalLine
+    nodes{ id isResolved isOutdated path line originalLine resolvedBy{ __typename login }
       comments(first:50){ totalCount nodes{ databaseId author{ __typename login } body url createdAt state } }
-      latest: comments(last:1){ nodes{ author{ __typename login } state } } } } } } }' \
+      latest: comments(last:50){ nodes{ databaseId author{ __typename login } body url createdAt state } } } } } } }' \
     >"$tmp-threads.json" 2>"$tmp-err" || rc=1; }
   # shellcheck disable=SC2016 # jq program
   [ $rc -eq 0 ] && { gh api --method GET "repos/$repo/pulls/$pr/reviews" --paginate \
@@ -1498,9 +1632,12 @@ query($owner:String!, $name:String!, $n:Int!, $endCursor:String){ repository(own
     rm -f "$tmp"-*; return 1
   fi
   known=$( { [ -n "$rfile" ] && sed -nE 's/^ref:[ 	]*(thread|review|pr-comment)[ 	]+([^ 	]+).*$/\1:\2/p' "$rfile"; } | jq -R . | jq -s -c .)
+  found='{}'
+  [ -n "$rfile" ] && found=$(pr_review_threads "$rfile")
+  [ -n "$found" ] || found='{}'
   if ! jq -n -r --slurpfile meta "$tmp-meta.json" --slurpfile threads "$tmp-threads.json" \
       --slurpfile reviews "$tmp-reviews.json" --slurpfile comments "$tmp-comments.json" \
-      --argjson known "$known" --arg rid "$rid" --arg rfile "$rfile" "$PR_IMPORT_JQ" >"$out" 2>"$tmp-err"; then
+      --argjson known "$known" --argjson found "$found" --arg rid "$rid" --arg rfile "$rfile" "$PR_IMPORT_JQ" >"$out" 2>"$tmp-err"; then
     echo "Couldn't read gh's output for PR $pr:"; sed 's/^/  /' "$tmp-err"
     rm -f "$tmp"-* "$out"; return 1
   fi
