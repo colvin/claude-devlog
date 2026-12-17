@@ -573,8 +573,9 @@ those to the implementer at once, with what the discussion concluded as your ins
 like a batch's (`implemented (unverified)`, failed, skipped). Queue and `implement` still work. In focus mode one
 implementer does all of the review's fixes in a session, resumed each time, so it keeps the context of the earlier
 ones. A switch takes effect from the next finding: decisions made and the batch stay as they are. The mode is saved
-in the review file's header (`mode: step` or `mode: focus`), so it holds across sessions and machines; a new review
-starts in step mode.
+in the review file's header (`mode: step` or `mode: focus`), so it holds across sessions and machines. A review
+from `run` starts in step mode; an imported one (a PR, a file, pasted text) starts in focus mode, since answering a
+PR review means recording commits and replies finding by finding. Either can be switched.
 
 **Answering a PR review.** A reply is your words only: `reply R3.2: <text>` records the text exactly as you typed
 it, line breaks included, and that form is your approval; Claude echoes it back verbatim as a receipt and never

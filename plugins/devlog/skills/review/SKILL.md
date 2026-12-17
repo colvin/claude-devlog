@@ -84,8 +84,9 @@ status: open
 
 - Header: `source:` is `code-review (<level, or default>)`, plus ` + architect (spec)` when the spec was checked, or
   `import (<PR #42 by @reviewer | path | pasted text>)`. `target:` is what was reviewed, in a few words. `mode:` is
-  the review mode, `step` or `focus` (see [Review modes](#review-modes-step-and-focus)): a new review starts with
-  `mode: step`; a review without the line is in step mode. It changes only when the user switches modes.
+  the review mode, `step` or `focus` (see [Review modes](#review-modes-step-and-focus)): a review from `run` starts
+  with `mode: step`, an imported one with `mode: focus`; a review without the line is in step mode. It changes only
+  when the user switches modes.
 - **Batch**: `queued:` lists queued IDs (`queued: none` when empty), the files they touch and a rough size: `small`,
   `medium` or `large`, with a few words on why. `interactions:` (only when there are some) names queued findings
   that touch the same function or lines, depend on each other's order, conflict, or where one fix subsumes another.
@@ -243,14 +244,16 @@ suggest importing its output once it's in. Use `max` only when the user typed it
      applied: <the item>`.
    - Never dismiss a finding yourself here, add to the architect's list or drop from it: it judges, you record. The
      findings it dismisses stay in the file, counted, and the user can reopen any of them.
-6. **Write** the review file (`mode: step`, Batch `queued: none`), add the rollup line under `## Reviews` in
-   `ticket.md`, append to `log.md` `## <YYYY-MM-DD HH:MM> — review`, then `R<n> code-review (<level>) of <target>:
-   <N> findings (<k> from the spec check; <d> dismissed by architect: <IDs>) → reviews/<file>` (omit a zero part, and
-   the parentheses when both are), and run `devlog.sh sync "<KEY>: review R<n>"`.
+6. **Write** the review file (`mode: step`, or `mode: focus` for an import; Batch `queued: none`), add the rollup
+   line under `## Reviews` in `ticket.md`, append to `log.md` `## <YYYY-MM-DD HH:MM> — review`, then `R<n>
+   code-review (<level>) of <target>: <N> findings (<k> from the spec check; <d> dismissed by architect: <IDs>) →
+   reviews/<file>` (omit a zero part, and the parentheses when both are), and run `devlog.sh sync "<KEY>: review
+   R<n>"`.
 7. **Show**: the rollup line, one line per finding (`R1.2 · important · src/x.ts:41 · <title>`, with ` · dismissed by
    architect (D4)` added on those), then, when any were, one line `Dismissed by architect: <d> (R1.3 by D4, R1.6 by
    D2) — not stepped through; "reopen R1.3" to decide one yourself.`, any `Not applied:` lines, the sync lines, then
-   the first open finding as in [next](#next).
+   the first open finding as in [next](#next). An import, in focus mode, presents no finding: end with `R<n> is in
+   focus mode: pick findings by ID, or "step mode" to step through them.` and end the turn.
 
 ## import
 
@@ -296,13 +299,13 @@ suggest importing its output once it's in. Use `max` only when the user typed it
 - **Otherwise**, the rest of the argument (or the text the user pasted with the request) is pasted text, read like
   a file.
 
-Then as run steps 6 and 7, with `source: import (…)`, kind `import` in the rollup line (`- R2 import of PR #42
-(2026-11-24): …`), and the log line `R<n> import of <source>: <N> findings → reviews/<file>`. For a PR, `source:`
-starts `import (PR #<number>` (`import (PR #42 by @reviewer)`): that is how a later import of the same PR finds the
-review to refresh. No spec check on import, and no vetting against the decisions: every imported finding starts
-`open`. For a PR, after the findings, one line `Already answered (last comment yours): <k>` with each thread's
-`path:line` and reviewer, when there are any. Anything you couldn't tell was a finding or not: list it after the
-findings as **Not captured**, a few words each.
+Then as run steps 6 and 7, with `mode: focus`, `source: import (…)`, kind `import` in the rollup line (`- R2
+import of PR #42 (2026-11-24): …`), and the log line `R<n> import of <source>: <N> findings → reviews/<file>`. For
+a PR, `source:` starts `import (PR #<number>` (`import (PR #42 by @reviewer)`): that is how a later import of the
+same PR finds the review to refresh. No spec check on import, and no vetting against the decisions: every imported
+finding starts `open`. For a PR, after the findings, one line `Already answered (last comment yours): <k>` with
+each thread's `path:line` and reviewer, when there are any. Anything you couldn't tell was a finding or not: list
+it after the findings as **Not captured**, a few words each.
 
 ## refresh
 
@@ -352,7 +355,8 @@ findings, after a decision, or after an import (which has just read the PR).
 ## Review modes: step and focus
 
 Each review is worked in one of two modes, saved in its header's `mode:` line so it holds across sessions and
-machines. A new review starts in step mode.
+machines. A review from `run` starts in step mode; an imported one (a PR, a file, pasted text) starts in focus
+mode, since a PR review is answered finding by finding, with commits and replies. Either can be switched.
 
 - **step**: [next](#next) steps through the open findings one after another: after each decision, the next one is
   presented at once. Fixes are queued and implemented as a batch ([implement](#implement)).

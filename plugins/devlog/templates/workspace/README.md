@@ -238,8 +238,9 @@ status: open
 ```
 
 - **mode:** how the review is worked, `step` (findings presented one after another, fixes queued for a batch) or
-  `focus` (the user picks findings by ID, discusses them, and can have them fixed at once). A new review starts in
-  `step`; a review without the line is in step mode. It changes when the user switches modes.
+  `focus` (the user picks findings by ID, discusses them, and can have them fixed at once). A review from `run`
+  starts in `step`, an imported one in `focus`; a review without the line is in step mode. It changes when the user
+  switches modes.
 - **Batch**: the queued findings, the files they touch, a rough size, and how they interact. Queued findings are
   fixed only when the user says to implement the batch (or, in focus mode, to fix named findings now), by the
   plugin's implementer agent, which never commits.
