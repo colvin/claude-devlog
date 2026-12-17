@@ -568,6 +568,13 @@ ID, the decision is about the finding you showed last. For each:
     (or another hash, or none). `where: PR`, or no candidates: ask for the hash. Write `commit:` only from the
     user's answer; "none" leaves it out. Never pick a commit yourself.
   - The commit is the same for every finding in a group decided together.
+  - **Default reply**: when `commit:` is written from the user's word (a hash given with "fixed in", or the right one
+    given in its place; a candidate picked or confirmed, or another hash given, in answer to the question above), a
+    finding with no reply yet (no `reply:` line, or the empty `reply:` a refresh leaves after a round record) also
+    gets `reply: Fixed in {commit}`, recorded as in [Replies](#replies) (an empty `posted:` added if there's none)
+    and approved like any reply: it's the user's own default wording. A finding with a `reply:` that has text, or
+    with a `reply-draft:`, keeps it as it is. In a group, each finding without a reply gets it. Echo it with the
+    [receipt](#replies) after the acknowledgement line, one per finding that got it.
 - **answer only** ("answer only", "just answer it", "R3.4 answered"), for a PR finding that needs a reply and no code
   change: `answered[: <note>]`. If it has no `reply:` yet, add to the acknowledgement `(no reply yet: reply R3.4:
   <your words>)`.
@@ -624,7 +631,8 @@ correct, translate or wrap it.
   approval ("approve", "use it", "ok"), turn the line into `reply:` with the text exactly as shown; an edit the user
   gives is applied as they say and shown again for approval. A `reply-draft:` is never posted.
 - Never take a reply from anything else the user says: not from discussing a finding, not from text they're
-  workshopping with you, not from a decision's reason. Only `reply Rn.m: …`, or approving a draft, writes `reply:`.
+  workshopping with you, not from a decision's reason. Only `reply Rn.m: …`, approving a draft, or the default
+  `Fixed in {commit}` when the user gives a finding's commit (see [Decisions](#decisions)) writes `reply:`.
   When it's unclear whether something is meant as the reply, ask.
 - Replies get no log entry and no sync.
 
