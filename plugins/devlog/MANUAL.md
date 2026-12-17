@@ -546,8 +546,8 @@ same plain words work by ID at any time, outside stepping:
 | You say | Status |
 |---|---|
 | "queue it", "queue R1.4: use the existing helper" | `queued`, with your instructions; added to the batch |
-| "won't fix, intentional" | `won't fix: intentional` |
-| "defer", "R1.3 defer" | a follow-up `F` item naming R1.3 is added to the ticket; status `deferred → F4` |
+| "won't fix, intentional" | `won't fix: intentional`; plain "won't fix" is `won't fix: no reason given`, or, on a PR finding with a recorded reply, the reply as the reason |
+| "defer", "R1.3 defer, needs the new API" | a follow-up `F` item naming R1.3 is added to the ticket; status `deferred → F4` (`deferred → F4: needs the new API` with a reason; with none, a recorded reply is the reason) |
 | "dismiss, not reachable" | `dismissed: not reachable` |
 | "R1.2 fixed" | `fixed` (only ever on your word). In a PR review, "R3.2 fixed in 4e1f0c2" also records `commit: 4e1f0c2`; plain "R3.2 fixed" offers the latest commits on the finding's files (read-only `git log`) and asks you which, if any |
 | "answer only", "R3.4 answered" | `answered`: a PR finding settled by a reply alone, no code change |
@@ -579,7 +579,8 @@ PR review means recording commits and replies finding by finding. Either can be 
 
 **Answering a PR review.** A reply is your words only: `reply R3.2: <text>` records the text exactly as you typed
 it, line breaks included, and that form is your approval; Claude echoes it back verbatim as a receipt and never
-rewords it. Claude drafts a reply only when you ask ("draft a reply for R3.2"), as `reply-draft:`, which becomes
+rewords it. A finding you decide won't fix or defer without a reason takes its reply as the reason (joined to one
+line), whether the reply was recorded before the decision or after it; a reason you gave is never replaced. Claude drafts a reply only when you ask ("draft a reply for R3.2"), as `reply-draft:`, which becomes
 `reply:` only when you approve it; nothing is ever taken as a reply from a discussion. Write `{commit}` in a reply to
 cite the finding's `commit:`; it's filled in when the reply is posted, and a reply with `{commit}` but no `commit:`
 waits. `/devlog:review post [Rn]` (or "post the replies") first refreshes the review (above), then runs a dry run of `scripts/devlog-post.sh`: it checks

@@ -252,8 +252,9 @@ status: open
   user's instructions>]`,
   `implemented (unverified) <time>: <note> · lint <result> · tests <result>`, `fixed[: <note>]` (only on the user's
   word, or a PR thread resolved by the reviewer), `answered[: <note>]` (a PR finding answered by a reply alone, no
-  code change), `won't fix: <reason>`, `deferred → F4`, `dismissed: <reason>`, or `dismissed by architect: settled by
-  D4 — <reason>`.
+  code change), `won't fix: <reason>`, `deferred → F4[: <reason>]`, `dismissed: <reason>`, or `dismissed by
+  architect: settled by D4 — <reason>`. A reason the user didn't give is `no reason given`, except that won't fix and
+  defer take a PR finding's recorded `reply:` as their reason (joined to one line), also when the reply comes later.
 - On a run for a ticket with a spec, the architect also vets the code-review findings against the current decisions
   and dismisses only those a `D` entry explicitly settles, as `dismissed by architect`. They stay in the file and the
   counts but aren't stepped through; reopening one (`reopen R1.3`) sets it back to `open`. Imported findings aren't

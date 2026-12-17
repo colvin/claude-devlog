@@ -168,11 +168,12 @@ status: open
 | `fixed` / `fixed: <note>` | the user said so; `fixed: thread resolved on GitHub by @who` when a [refresh](#refresh) found the thread resolved by someone other than the user |
 | `answered` / `answered: <note>` | a PR finding answered with a reply only, no code change (a question, an explanation) |
 | `won't fix: <reason>` | real, but staying as it is |
-| `deferred → F4` | promoted to follow-up F4 in `ticket.md` |
+| `deferred → F4` / `deferred → F4: <reason>` | promoted to follow-up F4 in `ticket.md` |
 | `dismissed: <reason>` | not a real issue |
 | `dismissed by architect: settled by D4 — <reason>` | a current decision explicitly settles it ([run](#run) step 5); not stepped through, and the user can reopen it |
 
-A reason the user didn't give is written `no reason given`. `dismissed by architect` and a refresh's `open:
+A reason the user didn't give is written `no reason given`, except on won't fix and defer when the finding has a
+recorded reply (see [Decisions](#decisions)). `dismissed by architect` and a refresh's `open:
 reviewer replied` and `fixed: thread resolved on GitHub` are the only statuses set neither on the user's word nor
 from a batch report; the architect's is always written as the architect's, never as `dismissed:`. Marking a finding
 fixed when the reviewer resolves its thread is the user's standing decision (2026-12-16), the one case of `fixed`
@@ -537,10 +538,21 @@ it's intentional"), or by ID at any time ("R1.3 won't fix, intentional", "queue 
 ID, the decision is about the finding you showed last. For each:
 
 - **queue** (with optional instructions, kept in the user's words): `queued[: <instructions>]`.
-- **won't fix** (reason): `won't fix: <reason>`.
-- **defer**: append `- [ ] F<n> R1.3: <title> (<where>)` to `## Follow-ups` in `ticket.md` with the next F ID, and
-  set `deferred → F<n>`. A finding reopened by a refresh that was deferred (`· was deferred → F<n>`) and whose F
-  item is still open keeps it: set `deferred → F<n>` again, adding no item.
+- **won't fix** (reason): `won't fix: <reason>`; with no reason given, the reply's (below), else `won't fix: no
+  reason given`.
+- **defer** (optional reason): append `- [ ] F<n> R1.3: <title> (<where>)` to `## Follow-ups` in `ticket.md` with
+  the next F ID, and set `deferred → F<n>`, or `deferred → F<n>: <reason>` with a reason; with no reason given, the
+  reply's (below), else plain `deferred → F<n>`. A finding reopened by a refresh that was deferred (`· was deferred
+  → F<n>`) and whose F item is still open keeps it: set `deferred → F<n>` again (with the reason as above), adding
+  no item.
+- **A recorded reply is the reason** for won't fix and defer when the user gives none: a finding with a `reply:`
+  that has text (not a `reply-draft:`, round record or empty `reply:`) takes it as the reason, its lines joined into
+  one with single spaces (blank lines dropped), otherwise verbatim (`{commit}` kept as written). A reply given in
+  the same message as the decision is recorded first, so it counts. In a group, each finding takes its own reply.
+  When a reply is recorded after such a decision (see [Replies](#replies)), the reason follows it: `won't fix: no
+  reason given` becomes `won't fix: <the reply>`, a plain `deferred → F<n>` becomes `deferred → F<n>: <the
+  reply>`, and a reason taken from the earlier reply (the same text, joined) is replaced by the new one. A reason the
+  user gave is never replaced.
 - **dismiss** (reason): `dismissed: <reason>`.
 - **fixed**, only on the user's explicit word for named findings ("R1.2 fixed", "R1.2 and R1.4 are fixed", "all
   implemented in R1 fixed"): `fixed[: <note>]`, or by a [refresh](#refresh) finding the thread resolved by someone
@@ -576,10 +588,11 @@ ID, the decision is about the finding you showed last. For each:
   planned items, finish the re-plan dialog (and apply what the user accepts) before presenting the next finding.
 
 A decision on a finding of a group decided together (presented as one by `next`) is written to every finding in the
-group, each with the same status.
+group, each with the same status (but a reason taken from a reply, which is each finding's own).
 
 Then update the Batch block (when the batch changed) and the rollup line. Acknowledge with one line, `→ R1.3 won't
-fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`, `→ R3.2, R3.5 fixed · commit 4e1f0c2`. If the decision was about the
+fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`, `→ R3.2, R3.5 fixed · commit 4e1f0c2` (a reason taken from
+the reply shown with it: `→ R3.4 won't fix: <reason> (from the reply)`). If the decision was about the
 finding `next` just showed, run `review-next` and present the next open finding as in [next](#next), with its full
 presentation (after the commit question, when one was asked: once it's answered). In focus mode nothing follows the
 acknowledgement: end the turn (see [focus](#focus)). Several decisions in one message are each recorded, with one
@@ -598,10 +611,12 @@ correct, translate or wrap it.
   else is needed before it's posted. It replaces an earlier `reply:` or `reply-draft:` (the fresh empty `reply:` a
   refresh left after a round record, too). A finding whose `posted:` already has a URL keeps its reply: say `R3.2's
   reply is already posted: <URL>` (a next round starts only when the reviewer answers and a refresh reopens it).
-  Round records are never changed or replaced.
+  Round records are never changed or replaced. On a finding decided won't fix or defer without a reason of the
+  user's, the reply becomes the status's reason (see [Decisions](#decisions)).
 - **Receipt**: echo it back verbatim, `→ R3.2 reply recorded:` then the text exactly as written, in a quote block
   (each line prefixed `> `), and the note `{commit} → <its commit:, or "no commit: yet; held back until there is
-  one">` when it has `{commit}`. Nothing else (no comment on the wording).
+  one">` when it has `{commit}`. When the reply became the status's reason, one more line, the new status (`→ R3.2
+  won't fix: <reason>`). Nothing else (no comment on the wording).
 - **`{commit}`** in a reply stands for the finding's `commit:`; it's filled in only when the reply is posted, so the
   user can write the reply before the commit exists.
 - **Drafts**, only when the user asks for one ("draft a reply for R3.2"): write `reply-draft: <your draft>` in place
