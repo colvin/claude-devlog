@@ -1,7 +1,7 @@
 ---
 name: review
-description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss), or in focus mode pick findings by ID, discuss them and have them fixed at once; implement the queued batch through devlog's implementer agent on the user's word; for a PR review, record the resolving commit and the user's replies verbatim and post them through devlog-post.sh behind a permission prompt, and refresh it from the PR for the reviewer's answers (a new round on a thread reopens its finding; a thread the reviewer resolved marks it fixed); close a whole review once it's dealt with, so its rollup line leaves the status views. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, refresh a PR review or pick up the reviewer's replies, close or reopen a review (R1), post a PR review's replies, switches review mode (step mode, focus mode), lists a review's open findings, picks findings by ID to look at or fix now (R1.3, fix R1.3 now), gives a reply for a finding (reply R1.3: …), or gives a decision on a finding by its ID (R1.3).
-argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | refresh [Rn] | next [Rn] | mode step|focus [Rn] | list [Rn] | Rn.m … | status [Rn] | implement [Rn] | post [Rn] | close [Rn] [reason] | reopen Rn | Rn.m <decision> | reply Rn.m: <text>]"
+description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss), or in focus mode pick findings by ID, discuss them and have them fixed at once; implement the queued batch through devlog's implementer agent on the user's word; for a PR review, record the resolving commit and the user's replies verbatim and post them through devlog-post.sh behind a permission prompt, and refresh it from the PR for the reviewer's answers (a new round on a thread reopens its finding; a thread the reviewer resolved marks it fixed); close a whole review once it's dealt with, so its rollup line leaves the status views. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, refresh a PR review or pick up the reviewer's replies, close or reopen a review (R1), post a PR review's replies, switches review mode (step mode, focus mode), asks to view or list a review's findings (the findings table, /devlog:review grok), picks findings by ID to look at or fix now (R1.3, fix R1.3 now), gives a reply for a finding (reply R1.3: …), or gives a decision on a finding by its ID (R1.3).
+argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | refresh [Rn] | next [Rn] | mode step|focus [Rn] | grok [Rn] | list [Rn] | Rn.m … | status [Rn] | implement [Rn] | post [Rn] | close [Rn] [reason] | reopen Rn | Rn.m <decision> | reply Rn.m: <text>]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api --method GET:*), Bash(git log:*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog-post.sh --dry-run:*), Read, Glob, Grep, Edit, Write, Skill, Agent, SendMessage, AskUserQuestion
 ---
 
@@ -29,14 +29,15 @@ becomes a follow-up.
    session context, or else `devlog.sh scratch`. The code repo is the working directory. Use absolute paths for
    workspace files and never `cd` away from the code repo; edit `ticket.md` and review files with Edit and Write.
 3. **Mode**, from the first word of the argument: `run`, `import`, `refresh`, `next`, `status`, `implement`, `post`,
-   `close`, `list`; `mode step|focus` is a **review mode switch** (see [Review modes](#review-modes-step-and-focus));
-   `reopen` followed by a review ID (`R1`, no finding number) is **reopen** in [close](#close); `reply R1.3:
-   <text>` is a **reply** (see [Replies](#replies)); a finding ID (`R1.3`) followed by a decision is a **decision**;
-   `fix R1.3 now` or `implement R1.3 and R1.7` is **fix now** (see [focus](#focus)); finding IDs alone (`R1.3`, `show
-   R1.3 R1.7`) are a **pick** (see [focus](#focus)); empty is **next**. Plain words map the same way ("go through the
-   review" → next, "focus mode" or "switch to step mode" → mode switch, "what's still open?" → list, "let's look at
-   R1.3" → pick, "implement the batch" → implement, "post the replies" → post, "did the reviewer answer?" or "sync
-   the PR" → refresh, "R1 is done, close it" → close, "R1.3 won't fix, intentional" → decision).
+   `close`, `grok`, `list` (`list` is [grok](#grok)); `mode step|focus` is a **review mode switch** (see [Review
+   modes](#review-modes-step-and-focus)); `reopen` followed by a review ID (`R1`, no finding number) is **reopen** in
+   [close](#close); `reply R1.3: <text>` is a **reply** (see [Replies](#replies)); a finding ID (`R1.3`) followed by
+   a decision is a **decision**; `fix R1.3 now` or `implement R1.3 and R1.7` is **fix now** (see [focus](#focus));
+   finding IDs alone (`R1.3`, `show R1.3 R1.7`) are a **pick** (see [focus](#focus)); empty is **next**. Plain words
+   map the same way ("go through the review" → next, "focus mode" or "switch to step mode" → mode switch, "what's
+   still open?", "show me R6's findings" or "list the review" → grok, "let's look at R1.3" → pick, "implement the
+   batch" → implement, "post the replies" → post, "did the reviewer answer?" or "sync the PR" → refresh, "R1 is done,
+   close it" → close, "R1.3 won't fix, intentional" → decision).
 
 **The current review** is the one the user names (`R2`), else the highest-numbered review not closed that still has
 open or queued findings, else the highest-numbered one not closed. A closed review is current only when named. No
@@ -373,7 +374,7 @@ mode`). No log entry, no sync. A switch takes effect from the next finding: deci
 stays queued, and a finding presented and still undecided keeps waiting for its decision, after which the new mode
 applies (in focus, acknowledge and stop; in step, run `review-next`). Switching to step with no finding waiting:
 run `review-next` and present the next open finding as in [next](#next). Switching to focus: after the
-acknowledgement, show the review's open findings as in [list](#focus) and end the turn.
+acknowledgement, show the review's findings table as in [grok](#grok) and end the turn.
 
 `review-next` and its protocol card belong to step mode, `review-show` and its card to focus mode: on a review in the
 other mode, each prints a `mode:` line saying so and no finding. Then tell the user the review's mode in one line
@@ -382,7 +383,7 @@ other mode, each prints a `mode:` line saying so and no finding. Then tell the u
 ## next
 
 **In focus mode** (`review-next` prints `mode: focus: …`): don't step. Say `R<n> is in focus mode: pick findings by
-ID, or "step mode" to step through them.` and show the open findings as in [list](#focus).
+ID, or "step mode" to step through them.` and show the findings table as in [grok](#grok).
 
 Step through the open findings of the current review (or the one named), in `review-next`'s order: present one, end
 the turn, apply the user's answer, then the next. The order is lowest-numbered first, except in a review imported
@@ -503,10 +504,7 @@ the finding waited, don't: acknowledge and end the turn.
 In focus mode the user drives: you present what they pick, discuss it as long as they want, record what they decide,
 and never move on by yourself. There is no dialog: never call AskUserQuestion for a finding.
 
-- **list** (`list [Rn]`, "what's open?"), in either mode: run `devlog.sh review-list <KEY> [Rn]` and show its lines
-  as printed: the mode, one line per open finding (ID, severity, `where:`, title, `same as`, a status note such as
-  `reviewer replied …`), the count, the `order:` line when there is one, the batch line. Nothing else; it stays
-  neutral (no recommendations). End the turn.
+- **list** (`list [Rn]`, "what's open?"), in either mode: the findings table, as in [grok](#grok). End the turn.
 - **Pick** (`R3.4`, `show R3.4 R3.7`, "let's look at R3.4 and R3.7"): run `devlog.sh review-show <KEY> <IDs>` (IDs
   of one review, comma- or space-separated) and follow the focus-mode protocol card that comes with it. It prints
   each picked finding with its `header:` line and the finding as written, whatever its status (an open one with the
@@ -794,6 +792,22 @@ acknowledge `→ R<n> reopened`. `reopen R1.3` reopens a finding (see [Decisions
 
 A decision on a finding of a closed review, named by ID, is recorded as usual; the review stays closed. So does
 `next Rn` or `implement Rn` on a closed review the user names.
+
+## grok
+
+The findings table, in either mode: `grok [Rn]`, `list [Rn]`, and any request to view, list or show a review's
+findings ("what's still open?", "show me R6's findings"), unless the user asks for another format (then give that
+one, and the table again next time). Read-only. Run `devlog.sh review-table <KEY> [Rn]` (the current review, or the
+one named). It prints `review:`, `kind:` and `mode:` lines, then the table, then the open count, the `order:` line,
+the batch line and the rollup. The table is plain text: a header row, space-justified columns, one finding per line,
+every finding whatever its status, sorted by severity (the step-through's tiers, in every review) then ID number. A
+PR review (header `source:` starts `import (PR #`) has the columns ID, SEVERITY, STATUS, REPLY (`none`, `draft`,
+`recorded`, `held`: a reply with `{commit}` and no `commit:` yet, `posted`), COMMIT (the `commit:` hash, or blank) and
+SYNOPSIS (the finding's title); any other review (run, a file, pasted text) the same without REPLY and COMMIT.
+
+Show the table from its header row to its last row in a fenced code block, exactly as printed (never realigned,
+reworded, trimmed, filtered or re-sorted: the script aligns it), then the open count and the batch line below the
+block. Nothing else; it stays neutral (no recommendations). End the turn.
 
 ## status
 

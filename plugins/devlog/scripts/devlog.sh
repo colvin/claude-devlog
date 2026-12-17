@@ -72,6 +72,12 @@
 #                            The focus-mode protocol card comes from the PostToolUse hook
 #   review-list [KEY] [Rn]   read-only: the review's mode, then its open findings one line each (ID, severity,
 #                            where, title, same as, a status note), in review-next's order, with the batch line
+#   review-table [KEY] [Rn]  read-only, for /devlog:review grok and list: every finding of the review as a plain-text
+#                            table (header row, space-justified columns, one finding per line, no borders), by
+#                            severity tier (review-next's tiers, for every review) then ID number. A PR review (header
+#                            `source: import (PR #…`): ID, severity, status, reply (none, draft, recorded, held: waits
+#                            for a commit, posted), commit, synopsis (the title); any other review: ID, severity,
+#                            status, synopsis. Then the open count, the batch line and the rollup
 #   pr-import [KEY] [Rn] PR | pr-import [KEY] Rn
 #                            read-only, for /devlog:review import <PR> and refresh (a number, #N or URL; needs gh):
 #                            reads the PR's review threads (GraphQL), review bodies and conversation comments, and
@@ -1224,8 +1230,13 @@ review_closed() { section "$1" Reviews | sed -nE 's/^- \[[xX]\][ 	]+R([0-9]+)([ 
 #   whatever its status; an open one with the other open findings of its group. Ends with a `shown:` line naming the
 #   findings shown. In step mode, says so and prints none.
 # - list: one line per open finding, in next's order, in either mode.
+# - table: every finding as a plain-text table, in either mode, sorted by severity tier (in every review, not only PR
+#   imports) then ID number. A PR review gets the reply and commit columns. Runs awk in the C locale so that column
+#   widths can count UTF-8 characters, not bytes.
 render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
-  awk -v what="$1" -v rid="$3" -v rollup="$4" -v file="$2" -v skip=" ${5:-} " -v fopen=" ${6:-} " '
+  local loc="${LC_ALL:-}"
+  [ "$1" = table ] && loc=C
+  LC_ALL="$loc" awk -v what="$1" -v rid="$3" -v rollup="$4" -v file="$2" -v skip=" ${5:-} " -v fopen=" ${6:-} " '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     function has(l, re) { return l ~ ("(^|[^a-z0-9])(" re ")([^a-z0-9]|$)") }
     function tier(s,   l) {
@@ -1277,6 +1288,26 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
       return out
     }
     function isopen(i) { return st[i] ~ /^status:[ \t]*open([ \t:]|$)/ }
+    # Table cells: the status word, the state of the current reply, the number after the dot in the ID, and the width
+    # of a cell in characters (awk runs in the C locale for the table, so UTF-8 continuation bytes are dropped).
+    function sword(i,   s) {
+      s = st[i]; sub(/^status:[ \t]*/, "", s); s = trim(s)
+      if (s == "") return "unknown"
+      if (s ~ /^open:[ \t]*reviewer replied/) return "reopened"
+      if (s ~ /^dismissed by architect/) return "dismissed by architect"
+      if (s ~ /^deferred/) return "deferred"
+      if (s ~ /^implemented/) return "implemented"
+      sub(/[ \t]*[:(].*$/, "", s); s = trim(s)
+      return (s == "" ? "unknown" : s)
+    }
+    function rstate(i) {
+      if (po[i] != "") return "posted"
+      if (trim(rp[i]) != "") return ((index(rp[i], "{commit}") && cm[i] == "") ? "held" : "recorded")
+      if (rd[i]) return "draft"
+      return "none"
+    }
+    function idnum(i,   n) { n = id[i]; sub(/^.*\./, "", n); return (n ~ /^[0-9]+$/ ? n + 0 : i) }
+    function cw(s,   t) { t = s; return length(s) - gsub(ucont, "", t) }
     function whereof(i,   w, p) { w = wl[i]; sub(/^where:[ \t]*/, "", w); split(w, p, " · "); w = trim(p[1]); return (w == "" ? "unknown" : w) }
     function printgroup(n,   j, gl) {
       printf "%s\n\n", header(grp[1], 1)
@@ -1285,12 +1316,13 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
       for (j = 1; j <= n; j++) printf "%s", reopened(grp[j])
       if (n > 1) { gl = id[grp[1]]; for (j = 2; j <= n; j++) gl = gl ", " id[grp[j]]; printf "group: %s (one decision for all; each keeps its own reply)\n", gl }
     }
+    BEGIN { ucont = "[" sprintf("%c", 128) "-" sprintf("%c", 191) "]" }
     NR == 2 && /source:[ \t]*import[ \t]*\(PR #/ { bysev = 1 }
     sec == "" && /^mode:/ { mode = $0; sub(/^mode:[ \t]*/, "", mode); mode = tolower(trim(mode)) }
-    /^## / { sec = trim(substr($0, 4)); cur = 0; next }
+    /^## / { sec = trim(substr($0, 4)); cur = 0; rk = ""; next }
     sec == "Batch" { if ($0 ~ /^queued:/) bq = $0; else if ($0 ~ /^interactions:/) bi = $0; next }
     sec == "Findings" && /^### / {
-      cur = ++nf; body[nf] = $0 "\n"; id[nf] = $2; idx[$2] = nf
+      cur = ++nf; body[nf] = $0 "\n"; id[nf] = $2; idx[$2] = nf; rk = ""
       t = $0; sub(/^###[ \t]+[^ \t]+[ \t]*/, "", t); sub(/^—[ \t]*/, "", t); title[nf] = t
       next
     }
@@ -1298,18 +1330,68 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
       body[cur] = body[cur] $0 "\n"
       if ($0 ~ /^where:/ && wl[cur] == "") { wl[cur] = $0; s = $0; sub(/^where:[ \t]*/, "", s); s = attr(s, "same as"); sub(/[ \t].*$/, "", s); same[cur] = s }
       if ($0 ~ /^status:/) st[cur] = $0
+      # The ledger of a PR finding (for the table): commit:, the current reply: or reply-draft: (which runs to the
+      # next posted: or status: line) and posted:.
+      if ($0 ~ /^(posted|status):/) rk = ""
+      else if (rk != "") { if (trim($0) != "") { if (rk == "r") rp[cur] = rp[cur] " " $0; else rd[cur] = 1 } }
+      else if ($0 ~ /^commit:/) { s = $0; sub(/^commit:[ \t]*/, "", s); cm[cur] = trim(s) }
+      if ($0 ~ /^reply:/) { rk = "r"; s = $0; sub(/^reply:[ \t]*/, "", s); rp[cur] = trim(s) }
+      else if ($0 ~ /^reply-draft:/) { rk = "d"; s = $0; sub(/^reply-draft:[ \t]*/, "", s); if (trim(s) != "") rd[cur] = 1 }
+      else if ($0 ~ /^posted:/) { s = $0; sub(/^posted:[ \t]*/, "", s); po[cur] = trim(s) }
     }
     END {
       if (mode != "focus") mode = "step"
       printf "review: %s (%s)\n", rid, file
       if (what == "next" && mode == "focus") {
-        printf "mode: focus: %s steps through findings only in step mode; show findings by ID with review-show, list the open ones with review-list, or switch the review to step mode\n", rid
+        printf "mode: focus: %s steps through findings only in step mode; show findings by ID with review-show, list them with review-table, or switch the review to step mode\n", rid
         printf "batch line: %s\n", batchline()
         exit
       }
       if (what == "show" && mode == "step") {
         printf "mode: step: %s shows findings by ID only in focus mode; step through with review-next, or switch the review to focus mode\n", rid
         printf "batch line: %s\n", batchline()
+        exit
+      }
+      if (what == "table") {
+        printf "kind: %s\n", (bysev ? "PR review" : "non-PR review")
+        printf "mode: %s\n", mode
+        if (!nf) {
+          printf "%s: no findings\n", rid
+          printf "batch line: %s\n", batchline()
+          if (rollup != "") printf "rollup: %s\n", rollup
+          exit
+        }
+        n = 0
+        for (i = 1; i <= nf; i++) {
+          k = tier(sev_of(i)) * 1000000 + idnum(i)
+          for (j = n; j > 0 && ok[j] > k; j--) { ok[j + 1] = ok[j]; oi[j + 1] = oi[j] }
+          ok[j + 1] = k; oi[j + 1] = i; n++
+          if (isopen(i)) nopen++
+        }
+        nc = split(bysev ? "ID SEVERITY STATUS REPLY COMMIT SYNOPSIS" : "ID SEVERITY STATUS SYNOPSIS", hd, " ")
+        for (c = 1; c <= nc; c++) { cell[0, c] = hd[c]; wd[c] = cw(hd[c]) }
+        for (j = 1; j <= n; j++) {
+          i = oi[j]; c = 0
+          cell[j, ++c] = id[i]; cell[j, ++c] = sev_of(i); cell[j, ++c] = sword(i)
+          if (bysev) { cell[j, ++c] = rstate(i); cell[j, ++c] = cm[i] }
+          cell[j, ++c] = title[i]
+          for (c = 1; c < nc; c++) if (cw(cell[j, c]) > wd[c]) wd[c] = cw(cell[j, c])
+        }
+        printf "\n"
+        for (j = 0; j <= n; j++) {
+          line = ""
+          for (c = 1; c < nc; c++) {
+            line = line cell[j, c]
+            for (p = cw(cell[j, c]); p < wd[c] + 2; p++) line = line " "
+          }
+          line = line cell[j, nc]; sub(/[ ]+$/, "", line)
+          printf "%s\n", line
+        }
+        printf "\n"
+        printf "%s: %d open of %d finding%s\n", rid, nopen, nf, (nf == 1 ? "" : "s")
+        printf "order: by severity (bugs and blockers, unlabelled, rule violations, suggestions and nits), then ID number\n"
+        printf "batch line: %s\n", batchline()
+        if (rollup != "") printf "rollup: %s\n", rollup
         exit
       }
       if (what == "list") {
@@ -1438,13 +1520,15 @@ cmd_hook_post_bash() {
   jq -n --arg c "$card" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
 }
 
-# review-next, review-show and review-list: parse the arguments, find the review and render it (render_review).
-cmd_review() { # next|show|list ARGS...
+# review-next, review-show, review-list and review-table: parse the arguments, find the review and render it
+# (render_review).
+cmd_review() { # next|show|list|table ARGS...
   local what="$1" key="" rn="" tdir f n file="" best="" bestn=-1 hi="" hin=-1 rollup closed any="" ids="" s usage
   shift
   case "$what" in
     next) usage="usage: devlog.sh review-next [KEY] [Rn] [--skip=Rn.m,…]" ;;
     show) usage="usage: devlog.sh review-show [KEY] Rn.m[,Rn.m…]" ;;
+    table) usage="usage: devlog.sh review-table [KEY] [Rn]" ;;
     *) usage="usage: devlog.sh review-list [KEY] [Rn]" ;;
   esac
   while [ $# -gt 0 ]; do
@@ -1977,6 +2061,7 @@ case "$cmd" in
   review-next) cmd_review next "$@" ;;
   review-show) cmd_review show "$@" ;;
   review-list) cmd_review list "$@" ;;
+  review-table) cmd_review table "$@" ;;
   pr-import) cmd_pr_import "$@" ;;
   output-style) cmd_output_style "$@" ;;
   hook-start) cmd_hook_start ;;

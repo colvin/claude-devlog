@@ -183,6 +183,9 @@ one on your own.
   after it; the user decides in plain words (accept, dismiss, queue with other instructions, won't fix, defer, a
   question). Acknowledge in one line (`→ R1.3 won't fix`) and present the next. The recommendation is the only
   opinion you give on findings; capture, lists and status stay neutral.
+- Any request to view or list a review's findings gets the findings table (`/devlog:review grok`, through the
+  skill): plain text rendered by `devlog.sh review-table`, shown in a code block exactly as printed. Another format
+  only when the user asks for one.
 - A review in focus mode (`mode: focus` in its header; the user switches modes) never advances on its own: present
   the findings the user picks by ID the same way, discuss them as long as they want, and after a decision
   acknowledge and stop. "Fix R3.4 now" sends just those findings to the review's implementer through the skill.
