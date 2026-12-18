@@ -12,14 +12,17 @@
 # Before posting anything (and in a dry run, to report):
 #   - local HEAD must be the PR's head on GitHub (`gh pr view`, read-only; no fetch). Local ahead: push first; the
 #     PR ahead or diverged: pull first. Nothing posts until they match.
-#   - every `commit:` cited by a reply about to post must be HEAD or an ancestor of it.
+#   - every hash listed in the `commit:` of a finding whose reply is about to post must be HEAD or an ancestor of it.
 # It posts a finding's reply only when the finding has a `reply:` (never a `reply-draft:`), an empty or missing
 # `posted:`, and status fixed, won't fix or answered. Only the current round is ever posted: earlier rounds of a
-# thread (`round N:` records, kept once the reviewer replied) are history. A finding reopened by a refresh (`open:
-# reviewer replied …`) is held back until the user has seen the new comments and decided it again. `{commit}` in the
-# reply is filled from the finding's `commit:`; a reply with `{commit}` and no `commit:` is held back. Right after each reply posts, its URL is written to the
-# finding's `posted:` line in the review file. A "one pending review" error from GitHub (the user has an unsubmitted
-# review on the PR) stops the run.
+# thread (`round N:` records, kept once the reviewer replied or a commit was added after the reply was posted) are
+# history. A finding reopened by a refresh (`open: reviewer replied …`) is held back until the user has seen the new
+# comments and decided it again. `commit:` holds one hash or an ordered list (`commit: 875a5ac, 1f2e3d4`). `{commit}`
+# in the reply is filled with the finding's commits that no earlier round covered (the hashes not in any of its
+# `round N commit:` lines), or with all of them when every one was covered or no round lists any; several read
+# "a and b", "a, b and c". A reply with `{commit}` and no `commit:` is held back. Right after each reply posts, its
+# URL is written to the finding's `posted:` line in the review file. A "one pending review" error from GitHub (the
+# user has an unsubmitted review on the PR) stops the run.
 #
 # Only three kinds of call write to GitHub:
 #   - a reply in an inline thread (`ref: thread … · comment <id>`): POST pulls/N/comments/<id>/replies
@@ -77,25 +80,39 @@ done
 pr=$(sed -n 2p "$file" | sed -nE 's/.*source:[ 	]*import[ 	]*\(PR #([0-9]+).*/\1/p')
 [ -n "$pr" ] || die "R$rn wasn't imported from a GitHub PR (its header has no \`source: import (PR #N\`); nothing to post."
 
+# gh's stderr goes to this file, never into output that is parsed (gh prints hints there); shown only on failure.
+errf=$(mktemp "${TMPDIR:-/tmp}/devlog-post.XXXXXX") || die "Can't create a temp file."
+trap 'rm -f "$errf"' EXIT
+# gh's stderr from the last call, on one line (STDOUT, the call's output, when stderr was empty), cut to N characters.
+gherr() { # N STDOUT
+  local e
+  e=$(cat "$errf" 2>/dev/null)
+  [ -n "$e" ] || e=$2
+  printf '%s' "$e" | tr '\n' ' ' | cut -c1-"$1"
+}
+
 # The PR (read-only).
-prjson=$(gh pr view "$pr" --json number,url,headRefOid,state 2>&1) || die "Couldn't read PR #$pr with gh:" "$prjson"
+prjson=$(gh pr view "$pr" --json number,url,headRefOid,state 2>"$errf") || die "Couldn't read PR #$pr with gh:" "$(cat "$errf")"
 prurl=$(printf '%s' "$prjson" | jq -r '.url // empty')
 remote=$(printf '%s' "$prjson" | jq -r '.headRefOid // empty')
 repo=$(printf '%s\n' "$prurl" | sed -nE 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.*#\1#p')
 [ -n "$repo" ] && [ -n "$remote" ] || die "Couldn't read PR #$pr's URL and head commit from gh."
 
-# The findings, as records: ID, by, ref, commit, status, has reply, posted, reply text (line breaks kept). Round
-# records (`round N: …` through `round N posted: …`) are earlier rounds, already posted: skipped.
+# The findings, as records: ID, by, ref, commits (space-separated, in order), the commits earlier rounds covered
+# (space-separated), status, has reply, posted, reply text (line breaks kept). Round records (`round N: …` through
+# `round N posted: …`, and `round N commit: …`) are earlier rounds, already posted: skipped, but for their commits.
 records() {
   awk -v FS_="$FS" -v RS_="$RS" '
     function flush() {
-      if (id != "") printf "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", id, FS_, by, FS_, ref, FS_, commit, FS_, st, FS_, hasr, FS_, posted, FS_, reply, RS_
-      id = by = ref = commit = st = posted = reply = ""; hasr = 0; inr = 0; inround = 0
+      if (id != "") printf "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", id, FS_, by, FS_, ref, FS_, commit, FS_, prior, FS_, st, FS_, hasr, FS_, posted, FS_, reply, RS_
+      id = by = ref = commit = prior = st = posted = reply = ""; hasr = 0; inr = 0; inround = 0
     }
+    function hashes(s) { gsub(/,/, " ", s); gsub(/[ \t]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
     /^## / { flush(); sec = substr($0, 4); next }
     sec != "Findings" { next }
     /^### / { flush(); id = $2; next }
     id == "" { next }
+    /^round [0-9]+ commit:/ { inround = 0; s = $0; sub(/^round [0-9]+ commit:[ \t]*/, "", s); s = hashes(s); if (s != "") prior = prior (prior == "" ? "" : " ") s; next }
     /^round [0-9]+ posted:/ { inround = 0; next }
     /^round [0-9]+:/ { inr = 0; inround = 1; next }
     /^status:/ { inround = 0 }
@@ -106,7 +123,7 @@ records() {
     /^reply:/ { hasr = 1; inr = 1; reply = $0; sub(/^reply:[ \t]?/, "", reply); next }
     /^where:/ { if (match($0, /by: @[^ \t]+/)) by = substr($0, RSTART + 5, RLENGTH - 5); next }
     /^ref:/ { ref = $0; sub(/^ref:[ \t]*/, "", ref); next }
-    /^commit:/ { commit = $0; sub(/^commit:[ \t]*/, "", commit); sub(/[ \t].*$/, "", commit); next }
+    /^commit:/ { commit = $0; sub(/^commit:[ \t]*/, "", commit); commit = hashes(commit); next }
     END { flush() }
   ' "$file"
 }
@@ -130,6 +147,21 @@ set_posted() { # ID URL
 blocked=""
 head=$(git rev-parse HEAD 2>/dev/null) || die "Can't read HEAD in $(pwd)."
 short() { printf '%s' "$1" | cut -c1-7; }
+# The hashes of LIST (space-separated) as prose: "a", "a and b", "a, b and c".
+prose() { # LIST
+  local out="" last="" h
+  for h in $1; do
+    [ -z "$last" ] || out="$out${out:+, }$last"
+    last=$h
+  done
+  printf '%s' "$out${out:+ and }$last"
+}
+# The hashes of LIST not in PRIOR (both space-separated), in LIST's order; all of LIST when that leaves none.
+cited() { # LIST PRIOR
+  local out="" h
+  for h in $1; do case " $2 " in *" $h "*) ;; *) out="$out${out:+ }$h" ;; esac; done
+  printf '%s' "${out:-$1}"
+}
 if [ "$head" = "$remote" ]; then
   headline="HEAD: ok, local HEAD $(short "$head") is the PR's head"
 elif git cat-file -e "$remote^{commit}" 2>/dev/null && git merge-base --is-ancestor "$remote" HEAD 2>/dev/null; then
@@ -149,6 +181,7 @@ while IFS= read -r -d "$RS" rec; do
   by=${rest%%"$FS"*}; rest=${rest#*"$FS"}
   ref=${rest%%"$FS"*}; rest=${rest#*"$FS"}
   commit=${rest%%"$FS"*}; rest=${rest#*"$FS"}
+  prior=${rest%%"$FS"*}; rest=${rest#*"$FS"}
   st=${rest%%"$FS"*}; rest=${rest#*"$FS"}
   hasr=${rest%%"$FS"*}; rest=${rest#*"$FS"}
   posted=${rest%%"$FS"*}; reply=${rest#*"$FS"}
@@ -186,16 +219,17 @@ while IFS= read -r -d "$RS" rec; do
   else
     held="$held${held:+; }$id: no usable ref: line"; continue
   fi
-  if [ -n "$commit" ]; then
-    if ! git cat-file -e "$commit^{commit}" 2>/dev/null; then
-      commitlines="$commitlines  $id: commit $commit isn't in this clone$NL"; blocked=1
-    elif ! git merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
-      commitlines="$commitlines  $id: commit $commit isn't in HEAD's history$NL"; blocked=1
+  for c in $commit; do
+    if ! git cat-file -e "$c^{commit}" 2>/dev/null; then
+      commitlines="$commitlines  $id: commit $c isn't in this clone$NL"; blocked=1
+    elif ! git merge-base --is-ancestor "$c" HEAD 2>/dev/null; then
+      commitlines="$commitlines  $id: commit $c isn't in HEAD's history$NL"; blocked=1
     fi
-  fi
+  done
+  cites=$(prose "$(cited "$commit" "$prior")")
   n=$((n + 1))
   eval "p_id_$n=\$id p_kind_$n=\$kind p_thread_$n=\$thread p_cid_$n=\$cid p_by_$n=\$by p_target_$n=\$target"
-  eval "p_body_$n=\${reply//\{commit\}/\$commit}"
+  eval "p_body_$n=\${reply//\{commit\}/\$cites}"
   post_ids="$post_ids${post_ids:+, }$id"
 done < <(records)
 
@@ -237,21 +271,21 @@ i=1
 while [ $i -le $n ]; do
   eval "id=\$p_id_$i kind=\$p_kind_$i thread=\$p_thread_$i cid=\$p_cid_$i by=\$p_by_$i body=\$p_body_$i"
   if [ "$kind" = thread ]; then
-    out=$(jq -n --arg b "$body" '{body: $b}' | gh api -X POST "repos/$repo/pulls/$pr/comments/$cid/replies" --input - 2>&1)
+    out=$(jq -n --arg b "$body" '{body: $b}' | gh api -X POST "repos/$repo/pulls/$pr/comments/$cid/replies" --input - 2>"$errf")
   else
-    out=$(jq -n --arg b "$body" '{body: $b}' | gh api -X POST "repos/$repo/issues/$pr/comments" --input - 2>&1)
+    out=$(jq -n --arg b "$body" '{body: $b}' | gh api -X POST "repos/$repo/issues/$pr/comments" --input - 2>"$errf")
   fi
   rc=$?
   url=""
   [ $rc -eq 0 ] && url=$(printf '%s' "$out" | jq -r '.html_url // empty' 2>/dev/null)
   if [ -z "$url" ]; then
-    case "$out" in
+    case "$out$(cat "$errf" 2>/dev/null)" in
       *"one pending review"*)
         echo "  $id: not posted: you have a pending (unsubmitted) review on PR #$pr. Submit or discard it on GitHub, then run again."
         echo "stopped: posted $ok of $n; the rest wait for the next run"
         exit 1 ;;
     esac
-    echo "  $id: not posted: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
+    echo "  $id: not posted: $(gherr 300 "$out")"
     failed="$failed${failed:+, }$id"
     i=$((i + 1)); continue
   fi
@@ -266,10 +300,10 @@ while [ $i -le $n ]; do
     case "$by" in
       *"[bot]")
         # shellcheck disable=SC2016 # GraphQL variable
-        if r=$(gh api graphql -f id="$thread" -f query='mutation($id:ID!){ resolveReviewThread(input:{threadId:$id}){ thread{ isResolved } } }' --jq '.data.resolveReviewThread.thread.isResolved' 2>&1) && [ "$r" = true ]; then
+        if r=$(gh api graphql -f id="$thread" -f query='mutation($id:ID!){ resolveReviewThread(input:{threadId:$id}){ thread{ isResolved } } }' --jq '.data.resolveReviewThread.thread.isResolved' 2>"$errf") && [ "$r" = true ]; then
           echo "  $id: resolved the thread (@$by)"
         else
-          echo "  $id: couldn't resolve the thread: $(printf '%s' "$r" | tr '\n' ' ' | cut -c1-200)"
+          echo "  $id: couldn't resolve the thread: $(gherr 200 "$r")"
         fi ;;
     esac
   fi

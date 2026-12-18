@@ -305,13 +305,16 @@ status: fixed
 - **ref:** where the finding came from on GitHub, written at import and never changed: an inline thread is `thread
   <thread node ID> · comment <root comment ID>`; a review body is `review <review ID>`, a conversation comment
   `pr-comment <comment ID>`. It's how a finding is matched to its thread.
-- **commit:** the code commit that resolved the finding, as a hash (short or full). It's the one exception to
-  keeping code repos' git state out of devlog files: citing the resolving commit is part of answering the reviewer,
-  and the PR isn't rebased during review, so the hash stays valid.
+- **commit:** the code commit that resolved the finding, as a hash (short or full), or several in the order they
+  were given, comma-separated (`commit: 875a5ac, 1f2e3d4`), when a fix needed a later commit ("R3.2 also fixed in
+  <hash>" adds one). It's the one exception to keeping code repos' git state out of devlog files: citing the
+  resolving commits is part of answering the reviewer, and the PR isn't rebased during review, so the hashes stay
+  valid.
 - **reply:** the reply to post on the thread, in the user's own words, verbatim (recorded with `reply R3.2: <text>`,
   which approves it). Its line breaks are the user's own (never wrapped); it runs to the next `posted:` or
-  `status:` line. `{commit}` in it is replaced by the finding's `commit:` when it's posted; until there is a
-  `commit:`, such a reply is held back.
+  `status:` line. `{commit}` in it is replaced by the finding's commits when it's posted (`875a5ac and 1f2e3d4`;
+  after a round, only those added since: the ones in no `round N commit:` line); until there is a `commit:`, such a
+  reply is held back.
 - **reply-draft:** a draft the user asked Claude to write, in place of `reply:` until the user approves it (it then
   becomes `reply:`). Never posted.
 - **posted:** empty until the reply is posted, then the URL of the posted comment. Delivery is tracked here, apart
@@ -326,8 +329,9 @@ the threads it has are checked for what changed on GitHub.
 
 **Rounds.** When someone other than you comments on a thread after the last comment its finding holds (the root,
 its `reply @who:` lines and your replies), the refresh carries the exchange on, oldest first, after `fix:` (or
-`problem:`) and before `commit:`: your posted reply becomes a round record, `round 1: <the reply as posted>` and
-`round 1 posted: <its URL>` (a reply you made on GitHub directly is recorded the same way), each new comment from
+`problem:`) and before `commit:`: your posted reply becomes a round record, `round 1: <the reply as posted>`,
+`round 1 posted: <its URL>` and `round 1 commit: <the commits it covered>` (a reply you made on GitHub directly is
+recorded the same way, without the commit line), each new comment from
 someone else is a `reply @who: <its words>` line, verbatim, and fresh empty `reply:` and `posted:` follow. The
 finding is reopened, keeping its earlier decision readable: `open: reviewer replied <date> · was <earlier status>`.
 A deferred finding's `F` item stays open in `ticket.md`; deciding the finding another way asks about it. Round
@@ -340,6 +344,7 @@ ref: thread PRRT_kwDOAbc123 · comment 1873402211
 problem: This retries every non-2xx, including 404s.
 round 1: Good catch, now stops on 4xx other than 429 in 4e1f0c2.
 round 1 posted: https://github.com/acme/acme-app/pull/42#discussion_r1873455120
+round 1 commit: 4e1f0c2
 reply @reviewer: 429 from the gateway should back off, not stop. Can you handle that too?
 commit: 4e1f0c2
 reply:
@@ -347,17 +352,35 @@ posted:
 status: open: reviewer replied 2026-12-17 · was fixed
 ```
 
+Adding a commit to a finding whose reply was already posted ("R3.4 also fixed in 1f2e3d4") opens a follow-up
+round the same way, without a reviewer comment: the posted reply becomes a round record, the hash is appended to
+`commit:`, and the new reply is `Also in {commit}`, which posts as `Also in 1f2e3d4` with the next post.
+
+```
+### R3.4 — Timeout not applied to retries
+where: src/client/retry.ts:58 · source: import · by: @reviewer
+ref: thread PRRT_kwDOAbc456 · comment 1873402388
+problem: The per-request timeout is dropped when the request is retried.
+round 1: Fixed in 875a5ac.
+round 1 posted: https://github.com/acme/acme-app/pull/42#discussion_r1873455301
+round 1 commit: 875a5ac
+commit: 875a5ac, 1f2e3d4
+reply: Also in {commit}
+posted:
+status: fixed
+```
+
 A thread resolved on GitHub by someone other than you marks its finding `fixed: thread resolved on GitHub by @who`
 when it's still open, queued or implemented (your standing decision); a decided finding keeps its status.
 
 Findings with one root cause are linked, not merged: the later ones end their `where:` line with ` · same as R3.2`,
 naming the group's first finding. Each keeps its own words, `ref:` and reply; the group is stepped through and
-decided together. A PR review is stepped through by severity (bugs and blockers, then findings without a severity,
-then rule violations, then suggestions and nits), lowest number first within each.
+decided together. A PR review is stepped through by severity (bugs and blockers, then rule violations, then
+suggestions and nits, then findings without a severity), lowest number first within each.
 
 `commit:`, `reply:`, `reply-draft:`, `posted:` and `same as` may change after writing, like `status:`, and a refresh
-adds rounds; each line appears once it has content (`posted:` may stand empty next to a `reply:`). Other reviews
-don't use these lines.
+or a follow-up round adds rounds; each line appears once it has content (`posted:` may stand empty next to a
+`reply:`). Other reviews don't use these lines.
 
 ## Deleting entries
 

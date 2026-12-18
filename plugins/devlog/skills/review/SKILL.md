@@ -1,6 +1,6 @@
 ---
 name: review
-description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss), or in focus mode pick findings by ID, discuss them and have them fixed at once; implement the queued batch through devlog's implementer agent on the user's word; for a PR review, record the resolving commit and the user's replies verbatim and post them through devlog-post.sh behind a permission prompt, and refresh it from the PR for the reviewer's answers (a new round on a thread reopens its finding; a thread the reviewer resolved marks it fixed); close a whole review once it's dealt with, so its rollup line leaves the status views. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, refresh a PR review or pick up the reviewer's replies, close or reopen a review (R1), post a PR review's replies, switches review mode (step mode, focus mode), asks to view or list a review's findings (the findings table, /devlog:review grok), picks findings by ID to look at or fix now (R1.3, fix R1.3 now), gives a reply for a finding (reply R1.3: …), or gives a decision on a finding by its ID (R1.3).
+description: Track code review findings for a ticket as one checklist per review under tickets/<KEY>/reviews/. Run a review (Claude Code's code-review skill, plus a spec check by the ticket's architect when it has a spec, which also dismisses code-review findings a recorded decision clearly settles) or import one (a GitHub PR's review comments, a file, pasted text); step through the findings one at a time and decide each (queue for fix, won't fix, defer to a follow-up, dismiss), or in focus mode pick findings by ID, discuss them and have them fixed at once; implement the queued batch through devlog's implementer agent on the user's word; for a PR review, record the resolving commits and the user's replies verbatim and post them through devlog-post.sh behind a permission prompt, and refresh it from the PR for the reviewer's answers (a new round on a thread reopens its finding; a thread the reviewer resolved marks it fixed); close a whole review once it's dealt with, so its rollup line leaves the status views. Use when the user runs /devlog:review, asks to review a ticket's changes, import a review or PR comments, go through review findings or implement the review batch, refresh a PR review or pick up the reviewer's replies, close or reopen a review (R1), post a PR review's replies, switches review mode (step mode, focus mode), asks to view or list a review's findings (the findings table, /devlog:review grok), picks findings by ID to look at or fix now (R1.3, fix R1.3 now), gives a reply for a finding (reply R1.3: …), or gives a decision on a finding by its ID (R1.3).
 argument-hint: "[TICKET-KEY] [run [target] [level] | import <PR | path | text> | refresh [Rn] | next [Rn] | mode step|focus [Rn] | grok [Rn] | list [Rn] | Rn.m … | status [Rn] | implement [Rn] | post [Rn] | close [Rn] [reason] | reopen Rn | Rn.m <decision> | reply Rn.m: <text>]"
 allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog.sh:*), Bash(git diff:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh api --method GET:*), Bash(git log:*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog-post.sh --dry-run:*), Read, Glob, Grep, Edit, Write, Skill, Agent, SendMessage, AskUserQuestion
 ---
@@ -106,24 +106,31 @@ status: open
   - `ref:` where the finding came from, written at import and never changed: `thread <thread node ID> · comment
     <root comment ID>` for an inline thread, `review <review ID>` for a review body, `pr-comment <comment ID>` for a
     conversation comment.
-  - `commit:` the hash (short or full) of the code commit that resolved it. This is the one exception to keeping
-    code repos' git state out of devlog files (citing the resolving commit is part of answering PR feedback; the PR
-    isn't rebased during review, so the hash stays valid). Nowhere else, not in `status:` notes or other reviews.
+  - `commit:` the hash (short or full) of the code commit that resolved it, or several, in the order they were
+    given, comma-separated (`commit: 875a5ac, 1f2e3d4`: a fix that missed something gets a later commit, since the
+    PR isn't rebased during review). This is the one exception to keeping code repos' git state out of devlog files
+    (citing the resolving commits is part of answering PR feedback; the PR isn't rebased during review, so the
+    hashes stay valid). Nowhere else (but the round records below), not in `status:` notes or other reviews.
   - `reply:` the reply to post, the user's own words verbatim: never reworded, never wrapped; its line breaks are
     the user's, and it runs to the next `posted:` or `status:` line. Writing it is approving it: only `reply:` is
-    ever posted. `{commit}` in it stands for the finding's `commit:`, filled in when it's posted.
+    ever posted. `{commit}` in it stands for the finding's commits, filled in when it's posted (see
+    [Replies](#replies)).
   - `reply-draft:` a draft reply the user asked you to write, in place of `reply:` until they approve it (then it
     becomes `reply:`, as approved). Never posted. Same layout as `reply:`.
   - `posted:` empty until the reply is posted, then the posted comment's URL. Delivery is tracked here, apart from
     `status:` (what was decided). Only `devlog-post.sh` writes a URL here.
-  - **Rounds**, written only by a [refresh](#refresh), when someone other than the user comments on the thread after
-    the last comment the finding holds: the thread's exchange goes on after `fix:` (or `problem:`), oldest first.
-    The user's posted reply becomes a **round record**, `round <N>: <the reply as posted: its text with {commit}
-    filled in>` (running to its next line, verbatim, line breaks kept) and `round <N> posted: <its URL>`, numbered
-    from 1 per finding; a reply the user made on GitHub directly is a round record the same way, with its URL. Each
-    new comment by someone else is a `reply @who: <its text>` line, verbatim. When a posted reply became a round
-    record, fresh empty `reply:` and `posted:` follow. Round records are history: they're never changed, and
-    `devlog-post.sh` posts only the current `reply:`.
+  - **Rounds**, written by a [refresh](#refresh), when someone other than the user comments on the thread after the
+    last comment the finding holds, and by a **follow-up round**, when the user adds a commit to a finding whose
+    reply was already posted (see [Decisions](#decisions)): the thread's exchange goes on after `fix:` (or
+    `problem:`), oldest first. The user's posted reply becomes a **round record**, `round <N>: <the reply as posted:
+    its text with {commit} filled in as it was posted>` (running to its next line, verbatim, line breaks kept),
+    `round <N> posted: <its URL>` and, when the finding had a `commit:`, `round <N> commit: <that commit: list, as
+    it was>`, numbered from 1 per finding; a reply the user made on GitHub directly is a round record the same way,
+    with its URL (and no `round <N> commit:`). The `round <N> commit:` line records which commits that round's reply
+    covered, so a later reply's `{commit}` cites only the ones added since. Each new comment by someone else is a
+    `reply @who: <its text>` line, verbatim. When a posted reply became a round record, fresh `reply:` and
+    `posted:` follow (empty after a refresh; `reply: Also in {commit}` after a follow-up round). Round records are
+    history: they're never changed, and `devlog-post.sh` posts only the current `reply:`.
 
   ```
   ### R3.2 — Retry loop never stops on 4xx
@@ -145,11 +152,29 @@ status: open
   problem: This retries every non-2xx, including 404s.
   round 1: Good catch, now stops on 4xx other than 429 in 4e1f0c2.
   round 1 posted: https://github.com/acme/acme-app/pull/42#discussion_r1873455120
+  round 1 commit: 4e1f0c2
   reply @reviewer: 429 from the gateway should back off, not stop. Can you handle that too?
   commit: 4e1f0c2
   reply:
   posted:
   status: open: reviewer replied 2026-12-17 · was fixed
+  ```
+
+  A finding whose fix missed something, after the user added a second commit to its posted reply ("R3.4 also fixed
+  in 1f2e3d4"), a follow-up round whose reply posts as "Also in 1f2e3d4":
+
+  ```
+  ### R3.4 — Timeout not applied to retries
+  where: src/client/retry.ts:58 · source: import · by: @reviewer
+  ref: thread PRRT_kwDOAbc456 · comment 1873402388
+  problem: The per-request timeout is dropped when the request is retried.
+  round 1: Fixed in 875a5ac.
+  round 1 posted: https://github.com/acme/acme-app/pull/42#discussion_r1873455301
+  round 1 commit: 875a5ac
+  commit: 875a5ac, 1f2e3d4
+  reply: Also in {commit}
+  posted:
+  status: fixed
   ```
 
   devlog never commits or pushes code; these lines only record.
@@ -159,7 +184,8 @@ status: open
   line, naming the group's first finding. Each keeps its own `problem:`, `ref:` and reply; they are stepped through
   and decided together (see [next](#next)).
 - `status:` is one line, and the only line that changes after writing (besides the header's `mode:`, the Batch
-  block, and a PR review's `commit:`, `reply:`, `reply-draft:`, `posted:`, `same as` and the rounds a refresh adds):
+  block, and a PR review's `commit:`, `reply:`, `reply-draft:`, `posted:`, `same as` and the rounds a refresh or a
+  follow-up round adds):
 
 | Status | Meaning |
 |---|---|
@@ -336,8 +362,10 @@ findings, after a decision, or after an import (which has just read the PR).
      that changes leaves the batch: update the Batch block.
    - `take:` what to add, in order, right after the finding's last exchange line (its last `reply @who:` line or
      round record, else its `fix:`, else its `problem:` text), before `commit:`: first, when it says so, the
-     current `reply:` and `posted:` turned into `round <N>: <the reply text, with {commit} replaced by its commit:>`
-     and `round <N> posted: <the posted: URL>` (the lines removed from where they were); then each block as listed:
+     current `reply:` and `posted:` turned into `round <N>: <the reply text, with {commit} filled in as it was
+     posted (see [Replies](#replies))>` and `round <N> posted: <the posted: URL>`, then, when the finding has a
+     `commit:`, `round <N> commit: <its commit: list>` (the reply and posted lines removed from where they were;
+     `commit:` stays); then each block as listed:
      a `----- round <N> · your reply on GitHub · … · <URL> -----` block as `round <N>: <its text>` and `round <N>
      posted: <URL>`, a `----- @who <date> -----` block as `reply @who: <its text>`. Every comment verbatim, line
      breaks kept, never reworded or shortened. Then, when it says so, a fresh empty `reply:` and `posted:` before
@@ -387,8 +415,8 @@ ID, or "step mode" to step through them.` and show the findings table as in [gro
 
 Step through the open findings of the current review (or the one named), in `review-next`'s order: present one, end
 the turn, apply the user's answer, then the next. The order is lowest-numbered first, except in a review imported
-from a PR, which goes by severity: bugs and blockers, then findings without a severity, then rule violations, then
-suggestions and nits, lowest number first within each (`review-next` works it out from `severity:` and says so on an
+from a PR, which goes by severity: bugs and blockers, then rule violations, then suggestions and nits, then findings
+without a severity, lowest number first within each (`review-next` works it out from `severity:` and says so on an
 `order:` line). Findings `dismissed by architect` aren't open, so they're never stepped through unless the user
 reopens one. There is no dialog: never call AskUserQuestion for a finding.
 
@@ -461,8 +489,8 @@ sufficient, however clear the finding seems to you.
   folded `reply @who: …` lines of a PR thread, each on its own line. Then, when the finding has a `fix:`, its text
   the same way as a `> fix: …` line (and any lines it runs on to). Then, in a PR finding with rounds, the rest of
   the exchange the same way, in file order: each round record (`> round 1: …` and `> round 1 posted: <URL>`) and
-  each later `> reply @who: …` line, so the user reads the whole exchange in order (not `commit:`, the current
-  `reply:` or `posted:`, or `status:`). Never trimmed, shortened, reworded or summed up, however long it is; the "under a screen" guidance below applies to the rest of the presentation, not to it.
+  each later `> reply @who: …` line, so the user reads the whole exchange in order (not `round <N> commit:`,
+  `commit:`, the current `reply:` or `posted:`, or `status:`). Never trimmed, shortened, reworded or summed up, however long it is; the "under a screen" guidance below applies to the rest of the presentation, not to it.
 - **Synopsis**: one short paragraph saying what the problem is, in plain words, true to the source's claim. If you
   think the claim is wrong, say so in the recommendation; don't soften the synopsis.
 - **Context**: enough for the problem to make sense to someone who remembers nothing about it: what the code does
@@ -555,21 +583,40 @@ ID, the decision is about the finding you showed last. For each:
 - **fixed**, only on the user's explicit word for named findings ("R1.2 fixed", "R1.2 and R1.4 are fixed", "all
   implemented in R1 fixed"): `fixed[: <note>]`, or by a [refresh](#refresh) finding the thread resolved by someone
   other than the user (no commit is asked for then). A subagent's report never marks anything fixed. In a PR review, also
-  record the resolving commit as `commit:` (in no other review: there the hash isn't written anywhere):
+  record the resolving commits as `commit:` (in no other review: there the hash isn't written anywhere):
   - **With a hash** ("R3.2 fixed in 4e1f0c2"): check it with `git log -1 --format='%h %s' <hash>` (read-only). A
     commit: write `commit: <hash as the user gave it>`. Not a commit in this repo: record `fixed`, say `<hash> isn't
-    a commit here` and ask for the right one; no `commit:` until it's clear.
+    a commit here` and ask for the right one; no `commit:` until it's clear. When the finding already has a
+    `commit:` with other hashes, record `fixed`, then ask and end the turn: `R3.2 already has commit 875a5ac. Add
+    1f2e3d4 to it, or replace it?` (naming all of its hashes). On "add", add it as below; on "replace", `commit:
+    <the new hash>` alone (a replace never opens a follow-up round). A hash already in `commit:`: nothing changes.
+  - **Also fixed** ("R3.2 also fixed in 1f2e3d4", "1f2e3d4 also fixes R3.2"): a commit that adds to the fix,
+    checked the same way. Record `fixed` and append it to `commit:`, after the hashes already there, comma-separated
+    (`commit: 875a5ac, 1f2e3d4`); with no `commit:` yet, write it as above. A hash already in `commit:`: nothing
+    changes; say so. Without a hash ("R3.2 also fixed"), offer candidates as below (leaving out the hashes already
+    listed) and add the one the user picks.
+  - **Follow-up round**: when a hash is added to a finding whose current `posted:` has a URL (its reply already went
+    out), the thread gets a new round: the current `reply:` and `posted:` become a round record, as a
+    [refresh](#refresh) writes them (`round <N>: <the reply as posted>`, `round <N> posted: <URL>`, `round <N>
+    commit: <the commit: list from before the hash was added>`, after the finding's last exchange line and before
+    `commit:`), the hash is appended to `commit:`, and `reply: Also in {commit}` and an empty `posted:` follow,
+    recorded and approved as the user's own default wording (in it, as in any reply after a round, `{commit}` cites
+    only the commits added since: see [Replies](#replies)). The next `post` sends it. Echo it with the
+    [receipt](#replies) after the acknowledgement line. A finding whose reply isn't posted yet keeps it: it will
+    cite every commit.
   - **Without one** ("R3.2 fixed"), when the finding has no `commit:` yet: look up candidates with `git log
     --format='%h %ad %s' --date=short -n 5 -- <the finding's files>` (its `where:` paths; the group's, for a group),
     newest first. Record `fixed`, then ask in plain words and end the turn: one candidate, `R3.2: resolved by
     4e1f0c2 (2026-12-15, <subject>)? Yes, another hash, or none.`; several, list them numbered and ask which one
     (or another hash, or none). `where: PR`, or no candidates: ask for the hash. Write `commit:` only from the
     user's answer; "none" leaves it out. Never pick a commit yourself.
-  - The commit is the same for every finding in a group decided together.
+  - The commit is the same for every finding in a group decided together; each finding is added to (and gets its
+    follow-up round) on its own.
   - **Default reply**: when `commit:` is written from the user's word (a hash given with "fixed in", or the right one
     given in its place; a candidate picked or confirmed, or another hash given, in answer to the question above), a
     finding with no reply yet (no `reply:` line, or the empty `reply:` a refresh leaves after a round record) also
-    gets `reply: Fixed in {commit}`, recorded as in [Replies](#replies) (an empty `posted:` added if there's none)
+    gets `reply: Fixed in {commit}` (a hash added by "also fixed" too; a follow-up round gets `Also in {commit}`
+    instead, above), recorded as in [Replies](#replies) (an empty `posted:` added if there's none)
     and approved like any reply: it's the user's own default wording. A finding with a `reply:` that has text, or
     with a `reply-draft:`, keeps it as it is. In a group, each finding without a reply gets it. Echo it with the
     [receipt](#replies) after the acknowledgement line, one per finding that got it.
@@ -595,14 +642,14 @@ ID, the decision is about the finding you showed last. For each:
 A decision on a finding of a group decided together (presented as one by `next`) is written to every finding in the
 group, each with the same status (but a reason taken from a reply, which is each finding's own).
 
-Then update the Batch block (when the batch changed) and the rollup line. Acknowledge with one line, `→ R1.3 won't
-fix`, `→ R1.4 queued`, `→ R1.3 deferred → F4`, `→ R3.2, R3.5 fixed · commit 4e1f0c2` (a reason taken from
-the reply shown with it: `→ R3.4 won't fix: <reason> (from the reply)`). If the decision was about the
-finding `next` just showed, run `review-next` and present the next open finding as in [next](#next), with its full
-presentation (after the commit question, when one was asked: once it's answered). In focus mode nothing follows the
-acknowledgement: end the turn (see [focus](#focus)). Several decisions in one message are each recorded, with one
-acknowledgement line each. Decisions get no log entry (a delete gets its `note`) and no sync. If a word doesn't
-clearly say which decision or which finding, ask; record nothing until it's clear.
+Then update the Batch block (when the batch changed) and the rollup line. Acknowledge with one line, `→ R1.3 won't fix`,
+`→ R1.4 queued`, `→ R1.3 deferred → F4`, `→ R3.2, R3.5 fixed · commit 4e1f0c2`, `→ R3.4 fixed · commits 875a5ac, 1f2e3d4
+· follow-up round 2` (a reason taken from the reply shown with it: `→ R3.4 won't fix: <reason> (from the reply)`). If
+the decision was about the finding `next` just showed, run `review-next` and present the next open finding as in
+[next](#next), with its full presentation (after the commit question, when one was asked: once it's answered). In focus
+mode nothing follows the acknowledgement: end the turn (see [focus](#focus)). Several decisions in one message are each
+recorded, with one acknowledgement line each. Decisions get no log entry (a delete gets its `note`) and no sync. If a
+word doesn't clearly say which decision or which finding, ask; record nothing until it's clear.
 
 ## Replies
 
@@ -619,18 +666,22 @@ correct, translate or wrap it.
   Round records are never changed or replaced. On a finding decided won't fix or defer without a reason of the
   user's, the reply becomes the status's reason (see [Decisions](#decisions)).
 - **Receipt**: echo it back verbatim, `→ R3.2 reply recorded:` then the text exactly as written, in a quote block
-  (each line prefixed `> `), and the note `{commit} → <its commit:, or "no commit: yet; held back until there is
-  one">` when it has `{commit}`. When the reply became the status's reason, one more line, the new status (`→ R3.2
-  won't fix: <reason>`). Nothing else (no comment on the wording).
-- **`{commit}`** in a reply stands for the finding's `commit:`; it's filled in only when the reply is posted, so the
-  user can write the reply before the commit exists.
+  (each line prefixed `> `), and the note `{commit} → <what it would post as now, e.g. "875a5ac and 1f2e3d4", or
+  "no commit: yet; held back until there is one">` when it has `{commit}`. When the reply became the status's
+  reason, one more line, the new status (`→ R3.2 won't fix: <reason>`). Nothing else (no comment on the wording).
+- **`{commit}`** in a reply stands for the finding's commits; it's filled in only when the reply is posted, so the
+  user can write the reply before the commit exists. It's the hashes as written in `commit:`, plain (GitHub links
+  them), in order and joined as prose: `875a5ac`, `875a5ac and 1f2e3d4`, `a, b and c`. After a round, only the
+  commits added since count: those in `commit:` but in none of the finding's `round <N> commit:` lines (all of
+  them when that leaves none, or when no round has such a line).
 - **Drafts**, only when the user asks for one ("draft a reply for R3.2"): write `reply-draft: <your draft>` in place
   of `reply:` and show it in a quote block, ending `Approve it, edit it, or write your own (reply R3.2: …).` On
   approval ("approve", "use it", "ok"), turn the line into `reply:` with the text exactly as shown; an edit the user
   gives is applied as they say and shown again for approval. A `reply-draft:` is never posted.
 - Never take a reply from anything else the user says: not from discussing a finding, not from text they're
-  workshopping with you, not from a decision's reason. Only `reply Rn.m: …`, approving a draft, or the default
-  `Fixed in {commit}` when the user gives a finding's commit (see [Decisions](#decisions)) writes `reply:`.
+  workshopping with you, not from a decision's reason. Only `reply Rn.m: …`, approving a draft, or the defaults
+  `Fixed in {commit}` when the user gives a finding's commit and `Also in {commit}` when a follow-up round opens
+  (see [Decisions](#decisions)) write `reply:`.
   When it's unclear whether something is meant as the reply, ask.
 - Replies get no log entry and no sync.
 
@@ -645,7 +696,8 @@ PR review; nothing to post` and stop. Run from the code repo of the PR.
    and decided it again. If the refresh fails, stop.
 1. **Dry run**: `bash ${CLAUDE_PLUGIN_ROOT}/scripts/devlog-post.sh --dry-run <KEY> R<n>` (add
    `--resolve-bot-threads` when the user asked to resolve the review bots' threads). It checks that local HEAD is
-   the PR's head on GitHub and that every cited commit is in HEAD's history, then lists each reply it would post,
+   the PR's head on GitHub and that every commit listed in a posting finding's `commit:` is in HEAD's history,
+   then lists each reply it would post,
    with its full text and target, and what it holds back. Show its output verbatim.
    - A failed check (`push first`, `pull first`, a commit not in HEAD): say so and stop. Never push, pull or fetch
      for the user; they do it, then ask again.
@@ -802,7 +854,8 @@ one named). It prints `review:`, `kind:` and `mode:` lines, then the table, then
 the batch line and the rollup. The table is plain text: a header row, space-justified columns, one finding per line,
 every finding whatever its status, sorted by severity (the step-through's tiers, in every review) then ID number. A
 PR review (header `source:` starts `import (PR #`) has the columns ID, SEVERITY, STATUS, REPLY (`none`, `draft`,
-`recorded`, `held`: a reply with `{commit}` and no `commit:` yet, `posted`), COMMIT (the `commit:` hash, or blank) and
+`recorded`, `held`: a reply with `{commit}` and no `commit:` yet, `posted`), COMMIT (the first `commit:` hash, with
+` +N` when it lists N more, e.g. `875a5ac +1`; or blank) and
 SYNOPSIS (the finding's title); any other review (run, a file, pasted text) the same without REPLY and COMMIT.
 
 Show the table from its header row to its last row in a fenced code block, exactly as printed (never realigned,

@@ -503,15 +503,16 @@ source's words, the severity if the source gave one, the source, and a status.
 
 **A PR review is the ledger for answering it.** Findings imported from a PR may also carry `ref:` (the GitHub thread
 and root comment, or the review or conversation comment, it came from), `commit:` (the code commit that resolved
-it), `reply:` (the reply to post, in your words verbatim; a draft you asked for waits as `reply-draft:` until you
-approve it) and `posted:` (the posted comment's URL once it's out).
+it, or several: `commit: 875a5ac, 1f2e3d4`), `reply:` (the reply to post, in your words verbatim; a draft you
+asked for waits as `reply-draft:` until you approve it) and `posted:` (the posted comment's URL once it's out).
 `posted:` is tracked apart from the status, so a finding can be decided `fixed` and still be waiting for its reply.
 **Rounds.** Review on a PR goes back and forth, and the review file follows it. `/devlog:review refresh [Rn]` reads
 the PR in the review's header again (read-only); it also runs on its own when a step-through of a PR review starts
 and before `post`'s dry run, but never between findings. New threads and comments become new findings. On a thread
 the review already has, a comment from someone else after the last one its finding holds (the root, its folded
 replies and your replies) starts a new round: your posted reply is kept as a round record (`round 1: <the reply as
-posted>` and `round 1 posted: <URL>`; a reply you made on GitHub directly is recorded the same way), the new comments
+posted>`, `round 1 posted: <URL>` and `round 1 commit: <the commits it covered>`; a reply you made on GitHub
+directly is recorded the same way, without the commit line), the new comments
 are added verbatim as `reply @who: …` lines, fresh empty `reply:` and `posted:` follow, and the finding is reopened
 as `open: reviewer replied <date> · was <earlier status>`, so the next step-through shows it again, with the whole
 exchange in its Comment block. That holds for any earlier decision: a deferred finding comes back too, and its `F`
@@ -527,7 +528,7 @@ The file lives in the workspace and syncs with it. `commit:` is the one place de
 `templates/workspace/README.md` ("PR reviews").
 
 **Stepping through.** `/devlog:review` (or `next`) presents one open finding at a time (a PR review by severity: bugs
-and blockers, then findings without a severity, then rule violations, then suggestions and nits; others by number;
+and blockers, then rule violations, then suggestions and nits, then findings without a severity; others by number;
 findings linked with `same as` come together, as one decision): a header line (ID, severity, source, `path:line`,
 position), the comment as written (the finding's `problem:` quoted word for word, with a PR thread's later replies,
 then its `fix:` if any, never trimmed), a short plain-words synopsis, enough context to follow it without remembering
@@ -549,7 +550,8 @@ same plain words work by ID at any time, outside stepping:
 | "won't fix, intentional" | `won't fix: intentional`; plain "won't fix" is `won't fix: no reason given`, or, on a PR finding with a recorded reply, the reply as the reason |
 | "defer", "R1.3 defer, needs the new API" | a follow-up `F` item naming R1.3 is added to the ticket; status `deferred → F4` (`deferred → F4: needs the new API` with a reason; with none, a recorded reply is the reason) |
 | "dismiss, not reachable" | `dismissed: not reachable` |
-| "R1.2 fixed" | `fixed` (only ever on your word). In a PR review, "R3.2 fixed in 4e1f0c2" also records `commit: 4e1f0c2`; plain "R3.2 fixed" offers the latest commits on the finding's files (read-only `git log`) and asks you which, if any. A commit you give either way also records `reply: Fixed in {commit}` when the finding has no reply or draft yet |
+| "R1.2 fixed" | `fixed` (only ever on your word). In a PR review, "R3.2 fixed in 4e1f0c2" also records `commit: 4e1f0c2`; plain "R3.2 fixed" offers the latest commits on the finding's files (read-only `git log`) and asks you which, if any. A commit you give either way also records `reply: Fixed in {commit}` when the finding has no reply or draft yet. On a finding that already has a commit, "fixed in <hash>" asks whether to add it or replace it |
+| "R3.2 also fixed in 1f2e3d4" | a later commit for a fix that missed something (the PR isn't rebased during review): appended, `commit: 875a5ac, 1f2e3d4`. If R3.2's reply was already posted, a follow-up round opens: the posted reply becomes a round record and the new reply is `Also in {commit}`, citing only the commits added since; the next post sends it |
 | "answer only", "R3.4 answered" | `answered`: a PR finding settled by a reply alone, no code change |
 | "R3.2 defer" on a reopened finding that was deferred | `deferred → F4` again, keeping its open `F` item; any other decision asks what to do with the `F` item |
 | "skip" | stays `open`; offered again once the rest of the run is through |
@@ -584,13 +586,16 @@ line), whether the reply was recorded before the decision or after it; a reason 
 `reply:` only when you approve it; nothing is ever taken as a reply from a discussion. The one default: giving a finding's commit ("R3.2 fixed in <hash>", or
 answering which commit after "R3.2 fixed") on a finding with no reply or draft yet records `reply: Fixed in {commit}`,
 echoed back like any reply; a reply or draft already there is kept. Write `{commit}` in a reply to
-cite the finding's `commit:`; it's filled in when the reply is posted, and a reply with `{commit}` but no `commit:`
-waits. `/devlog:review post [Rn]` (or "post the replies") first refreshes the review (above), then runs a dry run of `scripts/devlog-post.sh`: it checks
-that your local HEAD is the PR's head on GitHub (read with `gh pr view`; no fetch: if you're ahead, push first; if
-the PR is ahead, pull first) and that every cited commit is in HEAD's history, then lists each reply with its full
-text and where it goes. When you say yes, the real run asks for your permission (it is deliberately outside the
-skill's allowed tools), posts with your own `gh` login, and writes each reply's URL to its `posted:` line as soon as
-it's out. It posts only replies (`reply:`, never a draft) of findings decided fixed, won't fix or answered and not
+cite the finding's commits; it's filled in when the reply is posted, as plain hashes (GitHub links them) joined as
+prose (`875a5ac`, `875a5ac and 1f2e3d4`, `a, b and c`), and a reply with `{commit}` but no `commit:` waits. After a
+round, `{commit}` cites only the commits added since the round's reply was posted (all of them if none was).
+`/devlog:review post [Rn]` (or "post the replies") first refreshes the review (above), then runs a dry run of
+`scripts/devlog-post.sh`: it checks that your local HEAD is the PR's head on GitHub (read with `gh pr view`; no
+fetch: if you're ahead, push first; if the PR is ahead, pull first) and that every commit of each finding about to
+post is in HEAD's history, then lists each reply with its full text and where it goes. When you say yes, the real
+run asks for your permission (it is deliberately outside the skill's allowed tools), posts with your own `gh`
+login, and writes each reply's URL to its `posted:` line as soon as it's out. It posts only replies (`reply:`,
+never a draft) of findings decided fixed, won't fix or answered and not
 yet posted: a reply in the thread for an inline comment, a PR comment for a review body or conversation comment. It
 stops if GitHub says you have a pending review on the PR (submit or discard it first). It never resolves a
 teammate's thread; a review bot's threads only when you ask (`--resolve-bot-threads`). It never pushes, pulls or
@@ -622,7 +627,8 @@ block: a header row, space-justified columns, one finding per line, no borders, 
 step-through's tiers, for every review) then ID number. `devlog.sh review-table` renders it, so the alignment is
 exact. A PR review's table has ID, SEVERITY, STATUS (`open`, `queued`, `implemented`, `fixed`, `answered`, `won't
 fix`, `deferred`, `dismissed`, `dismissed by architect`, `reopened`), REPLY (`none`, `draft`, `recorded`, `held` for a
-reply that cites `{commit}` before there is a `commit:`, `posted`), COMMIT (the resolving commit, or blank) and
+reply that cites `{commit}` before there is a `commit:`, `posted`), COMMIT (the resolving commit, or blank; with
+several, the first and a count, `875a5ac +1`) and
 SYNOPSIS (the finding's title); any other review's table has the same without REPLY and COMMIT. The open count and
 the batch line follow it.
 

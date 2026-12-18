@@ -58,7 +58,7 @@
 #                            closed) of KEY
 #                            (default: the repo's ticket), with its header line and batch line; with none open, says
 #                            so with the batch and rollup lines. Lowest number first; a review imported from a PR by
-#                            severity (bugs and blockers, unlabelled, rule violations, suggestions and nits). Findings
+#                            severity (bugs and blockers, rule violations, suggestions and nits, no severity). Findings
 #                            linked by `same as` print together with a group: line. --skip leaves those findings out
 #                            (says so when only they are open). A finding a PR refresh reopened gets a reopened:
 #                            line (with whether the F item it was deferred to is still open). The step-through
@@ -76,8 +76,9 @@
 #                            table (header row, space-justified columns, one finding per line, no borders), by
 #                            severity tier (review-next's tiers, for every review) then ID number. A PR review (header
 #                            `source: import (PR #…`): ID, severity, status, reply (none, draft, recorded, held: waits
-#                            for a commit, posted), commit, synopsis (the title); any other review: ID, severity,
-#                            status, synopsis. Then the open count, the batch line and the rollup
+#                            for a commit, posted), commit (the first, ` +N` for N more), synopsis (the title); any
+#                            other review: ID, severity, status, synopsis. Then the open count, the batch line and
+#                            the rollup
 #   pr-import [KEY] [Rn] PR | pr-import [KEY] Rn
 #                            read-only, for /devlog:review import <PR> and refresh (a number, #N or URL; needs gh):
 #                            reads the PR's review threads (GraphQL), review bodies and conversation comments, and
@@ -1217,7 +1218,7 @@ review_closed() { section "$1" Reviews | sed -nE 's/^- \[[xX]\][ 	]+R([0-9]+)([ 
 
 # Print the next open finding of FILE (review RID) with its header and batch line; or, with none open, say so with the
 # batch line and ROLLUP. The next one is the lowest-numbered, except in a review imported from a PR (header `source:
-# import (PR #…`), which goes by severity tier (bugs and blockers, unlabelled, rule violations, suggestions and nits),
+# import (PR #…`), which goes by severity tier (bugs and blockers, rule violations, suggestions and nits, no severity),
 # lowest number first within a tier. Findings linked by `same as R<n>.<m>` in their where: line are one group: the
 # group's open findings are printed together, after the first. SKIP (IDs, space-separated) are left out; when only
 # they are open, says so instead. A finding a PR refresh reopened (`status: open: reviewer replied <date>[ · was
@@ -1231,8 +1232,8 @@ review_closed() { section "$1" Reviews | sed -nE 's/^- \[[xX]\][ 	]+R([0-9]+)([ 
 #   findings shown. In step mode, says so and prints none.
 # - list: one line per open finding, in next's order, in either mode.
 # - table: every finding as a plain-text table, in either mode, sorted by severity tier (in every review, not only PR
-#   imports) then ID number. A PR review gets the reply and commit columns. Runs awk in the C locale so that column
-#   widths can count UTF-8 characters, not bytes.
+#   imports) then ID number. A PR review gets the reply and commit columns (a finding's first commit, with ` +N` for
+#   N more). Runs awk in the C locale so that column widths can count UTF-8 characters, not bytes.
 render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
   local loc="${LC_ALL:-}"
   [ "$1" = table ] && loc=C
@@ -1241,7 +1242,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
     function has(l, re) { return l ~ ("(^|[^a-z0-9])(" re ")([^a-z0-9]|$)") }
     function tier(s,   l) {
       l = tolower(s)
-      if (l == "") return 2
+      if (l == "") return 5
       if (has(l, "p0|p1|blocker|blocking|blocks|bug|bugs|logic|syntax|critical|security|high|important|major|error|severe|must")) return 1
       if (has(l, "rule|rules|violation|convention|lint|style|standard|standards|guideline|guidelines")) return 3
       if (has(l, "nit|nits|nitpick|suggestion|suggest|minor|optional|low|p2|p3|question|info|polish|trivial|consider")) return 4
@@ -1334,7 +1335,11 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
       # next posted: or status: line) and posted:.
       if ($0 ~ /^(posted|status):/) rk = ""
       else if (rk != "") { if (trim($0) != "") { if (rk == "r") rp[cur] = rp[cur] " " $0; else rd[cur] = 1 } }
-      else if ($0 ~ /^commit:/) { s = $0; sub(/^commit:[ \t]*/, "", s); cm[cur] = trim(s) }
+      else if ($0 ~ /^commit:/) {
+        # The first of its commits, plus how many more: `875a5ac +1`.
+        s = $0; sub(/^commit:[ \t]*/, "", s); gsub(/,/, " ", s); ncm = split(trim(s), cml, /[ \t]+/)
+        cm[cur] = (ncm ? cml[1] : "") (ncm > 1 ? " +" (ncm - 1) : "")
+      }
       if ($0 ~ /^reply:/) { rk = "r"; s = $0; sub(/^reply:[ \t]*/, "", s); rp[cur] = trim(s) }
       else if ($0 ~ /^reply-draft:/) { rk = "d"; s = $0; sub(/^reply-draft:[ \t]*/, "", s); if (trim(s) != "") rd[cur] = 1 }
       else if ($0 ~ /^posted:/) { s = $0; sub(/^posted:[ \t]*/, "", s); po[cur] = trim(s) }
@@ -1389,7 +1394,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
         }
         printf "\n"
         printf "%s: %d open of %d finding%s\n", rid, nopen, nf, (nf == 1 ? "" : "s")
-        printf "order: by severity (bugs and blockers, unlabelled, rule violations, suggestions and nits), then ID number\n"
+        printf "order: by severity (bugs and blockers, rule violations, suggestions and nits, no severity), then ID number\n"
         printf "batch line: %s\n", batchline()
         if (rollup != "") printf "rollup: %s\n", rollup
         exit
@@ -1410,7 +1415,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
         }
         if (n) printf "%s: %d open of %d finding%s\n", rid, n, nf, (nf == 1 ? "" : "s")
         else printf "%s: no open findings (%d finding%s)\n", rid, nf, (nf == 1 ? "" : "s")
-        if (bysev && n) printf "order: by severity (bugs and blockers, unlabelled, rule violations, suggestions and nits), lowest number first\n"
+        if (bysev && n) printf "order: by severity (bugs and blockers, rule violations, suggestions and nits, no severity), lowest number first\n"
         printf "batch line: %s\n", batchline()
         if (rollup != "") printf "rollup: %s\n", rollup
         exit
@@ -1458,7 +1463,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
       for (i = 1; i <= nf; i++) if (i != g && cand[i] && root(i) == g) grp[++n] = i
       printgroup(n)
       if (!cand[g]) printf "linked: same as %s, %s\n", id[g], (st[g] == "" ? "status: unknown" : st[g])
-      if (bysev) printf "order: by severity (bugs and blockers, unlabelled, rule violations, suggestions and nits), lowest number first\n"
+      if (bysev) printf "order: by severity (bugs and blockers, rule violations, suggestions and nits, no severity), lowest number first\n"
       printf "batch line: %s\n", batchline()
     }
   ' "$2"
@@ -1469,7 +1474,7 @@ review_card() { # ID [GROUP] [REOPENED]
   printf 'Protocol for %s (devlog:review next; follow it for this finding and every next one, whatever earlier replies did):\n' "${2:-$1}"
   [ -n "${2:-}" ] && printf '0. %s are one group (same as): present them together, each with its own header line and Comment block, one synopsis and context covering each thread'"'"'s words, one recommendation; the decision applies to every one of them, and each keeps its own reply.\n' "$2"
   echo "1. First read the code at the location and its callers (for a spec finding, also the spec section and D entry it cites)."
-  echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; \"Comment:\" quoting the finding's problem: text exactly as review-next printed it, every line as a \"> \" line (with the folded \"reply @who: ...\" lines of a PR thread), then its fix: if it has one, as a \"> fix: ...\" line, then the rest of a PR thread's exchange in file order (round records, \"round N: ...\" and \"round N posted: ...\", and the later \"reply @who: ...\" lines), in full, never trimmed, shortened or summed up (every review, not only PR imports); a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
+  echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; \"Comment:\" quoting the finding's problem: text exactly as review-next printed it, every line as a \"> \" line (with the folded \"reply @who: ...\" lines of a PR thread), then its fix: if it has one, as a \"> fix: ...\" line, then the rest of a PR thread's exchange in file order (round records, \"round N: ...\" and \"round N posted: ...\" but not \"round N commit: ...\", and the later \"reply @who: ...\" lines), in full, never trimmed, shortened or summed up (every review, not only PR imports); a synopsis paragraph; context; \"Recommendation: <resolution>. <why>\"; the batch line, last."
   echo "3. The terse style does not apply to the presentation: give enough detail to decide without remembering anything (what the code does there, the failure scenario, why the recommendation). One or two sentences is not sufficient."
   printf '4. The presentation ends your turn: no dialog, no AskUserQuestion, no tool call after it. The user decides %s in plain words in their next message (accept, dismiss, queue, won'"'"'t fix, defer, fixed, answer only, skip, a question).\n' "${2:-$1}"
   echo "5. A question about this finding: answer it and end the turn again, without re-presenting. Once it is decided, run review-next again, and the next finding gets the full presentation. If the user has switched the review to focus mode meanwhile, don't: acknowledge the decision in one line and end the turn."
@@ -1484,7 +1489,7 @@ review_show_card() { # SHOWN [GROUPS] [REOPENED]
   case "$1" in *,*) printf '0. %s were picked together: present each in full, one after another, each with its own recommendation; each is decided on its own.\n' "$1" ;; esac
   [ -n "${2:-}" ] && printf '0. Groups (same as): %s. Present a group together, each finding with its own header line and Comment block, one synopsis and context covering each thread'"'"'s words, one recommendation; the decision applies to every one of them, and each keeps its own reply.\n' "$2"
   echo "1. First read the code at the location and its callers (for a spec finding, also the spec section and D entry it cites)."
-  echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; \"Comment:\" quoting the finding's problem: text exactly as review-show printed it, every line as a \"> \" line (with the folded \"reply @who: ...\" lines of a PR thread), then its fix: if it has one, as a \"> fix: ...\" line, then the rest of a PR thread's exchange in file order (round records, \"round N: ...\" and \"round N posted: ...\", and the later \"reply @who: ...\" lines), in full, never trimmed, shortened or summed up; a synopsis paragraph; context (for a finding already decided, how it was decided: its status: line); \"Recommendation: <resolution>. <why>\"; the batch line, last."
+  echo "2. Your thinking is not shown to the user; only reply text is. Write the whole presentation as a visible text block in your reply, never in thinking or a summary of it, in this order: the header line; \"Comment:\" quoting the finding's problem: text exactly as review-show printed it, every line as a \"> \" line (with the folded \"reply @who: ...\" lines of a PR thread), then its fix: if it has one, as a \"> fix: ...\" line, then the rest of a PR thread's exchange in file order (round records, \"round N: ...\" and \"round N posted: ...\" but not \"round N commit: ...\", and the later \"reply @who: ...\" lines), in full, never trimmed, shortened or summed up; a synopsis paragraph; context (for a finding already decided, how it was decided: its status: line); \"Recommendation: <resolution>. <why>\"; the batch line, last."
   echo "3. The terse style does not apply to the presentation: give enough detail to decide without remembering anything (what the code does there, the failure scenario, why the recommendation). One or two sentences is not sufficient."
   echo "4. The presentation ends your turn: no dialog, no AskUserQuestion, no tool call after it. Then the discussion is open-ended: answer questions, read more code, weigh alternatives, for as many turns as the user wants, without re-presenting and without pressing for a decision."
   echo "5. Never run review-next or present another finding on your own. A decision (one or several findings in one message): record each, acknowledge each in one line, and end the turn; the user picks what comes next (an ID, list, a mode switch). \"Fix R3.4 now\" or \"implement R3.4 and R3.7\": queue just those with the discussion's conclusions as the user's instructions and send them to the review's implementer at once (devlog:review, \"Fix now\"); never change code yourself."
@@ -1734,7 +1739,7 @@ def plural(n; w): "\(n) \(w)" + (if n == 1 then "" else "s" end);
                        else "resolved on GitHub by @\(.resolver): status stays (already decided)" end),
          "status: \(.status)",
          (if (.take | length) == 0 then empty else
-            "take: " + ([(if .fromposted then "round \(.f.rounds + 1) from the current reply: (with {commit} filled in) and posted: URL" else empty end),
+            "take: " + ([(if .fromposted then "round \(.f.rounds + 1) from the current reply: (with {commit} filled in as posted), posted: URL and commit: (as round \(.f.rounds + 1) commit:, when it has one)" else empty end),
                          plural(.take | length; "comment")]
                         + (if .fromposted and .change == "reopen" then ["then a fresh empty reply: and posted:"] else [] end) | join(" · ")),
             (.take[] | if .round != null
