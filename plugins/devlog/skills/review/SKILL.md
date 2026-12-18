@@ -699,7 +699,9 @@ PR review; nothing to post` and stop. Run from the code repo of the PR.
    `--resolve-bot-threads` when the user asked to resolve the review bots' threads). It checks that local HEAD is
    the PR's head on GitHub and that every commit listed in a posting finding's `commit:` is in HEAD's history,
    then lists each reply it would post,
-   with its full text and target, and what it holds back. Show its output verbatim.
+   with its full text and target, and what it holds back. It posts the replies of decided findings (fixed, won't
+   fix, answered, deferred, dismissed) and holds back open, reopened, queued and implemented (unverified) ones,
+   saying why. Show its output verbatim.
    - A failed check (`push first`, `pull first`, a commit not in HEAD): say so and stop. Never push, pull or fetch
      for the user; they do it, then ask again.
    - Nothing to post: say so and stop. When the refresh reopened findings, add `Reopened: <IDs> — "next" to go

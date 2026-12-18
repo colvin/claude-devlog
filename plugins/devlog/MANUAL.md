@@ -595,8 +595,9 @@ fetch: if you're ahead, push first; if the PR is ahead, pull first) and that eve
 post is in HEAD's history, then lists each reply with its full text and where it goes. When you say yes, the real
 run asks for your permission (it is deliberately outside the skill's allowed tools), posts with your own `gh`
 login, and writes each reply's URL to its `posted:` line as soon as it's out. It posts only replies (`reply:`,
-never a draft) of findings decided fixed, won't fix or answered and not
-yet posted: a reply in the thread for an inline comment, a PR comment for a review body or conversation comment. It
+never a draft) of decided findings (fixed, won't fix, answered, deferred or dismissed) not yet posted: a reply in the
+thread for an inline comment, a PR comment for a review body or conversation comment. An open, reopened, queued or
+implemented (unverified) finding's reply is held back, and the dry run says why. It
 stops if GitHub says you have a pending review on the PR (submit or discard it first). It never resolves a
 teammate's thread; a review bot's threads only when you ask (`--resolve-bot-threads`). It never pushes, pulls or
 commits. During a `/devlog:review` run, a guard hook refuses any other GitHub write from Claude's shell (`gh pr

@@ -319,8 +319,9 @@ status: fixed
   becomes `reply:`). Never posted.
 - **posted:** empty until the reply is posted, then the URL of the posted comment. Delivery is tracked here, apart
   from the decision: `status:` says what was decided, `posted:` whether the reviewer has been answered. Only
-  `scripts/devlog-post.sh` writes it, right after each reply goes out; it posts only replies of findings decided
-  `fixed`, `won't fix` or `answered` with an empty `posted:`.
+  `scripts/devlog-post.sh` writes it, right after each reply goes out; it posts only replies of decided findings
+  (`fixed`, `won't fix`, `answered`, `deferred` or `dismissed`) with an empty `posted:`, and holds back those still
+  open, queued or implemented (unverified).
 
 A review bot's findings have its login with `[bot]` in `by:` (`by: @greptile-apps[bot]`). Importing the same PR again
 while its review is open, or `/devlog:review refresh`, refreshes it (it also runs when a step-through of the review

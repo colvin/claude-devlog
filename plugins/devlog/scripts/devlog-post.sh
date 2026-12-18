@@ -14,13 +14,14 @@
 #     PR ahead or diverged: pull first. Nothing posts until they match.
 #   - every hash listed in the `commit:` of a finding whose reply is about to post must be HEAD or an ancestor of it.
 # It posts a finding's reply only when the finding has a `reply:` (never a `reply-draft:`), an empty or missing
-# `posted:`, and status fixed, won't fix or answered. Only the current round is ever posted: earlier rounds of a
-# thread (`round N:` records, kept once the reviewer replied or a commit was added after the reply was posted) are
-# history. A finding reopened by a refresh (`open: reviewer replied …`) is held back until the user has seen the new
-# comments and decided it again. `commit:` holds one hash or an ordered list (`commit: 875a5ac, 1f2e3d4`). `{commit}`
-# in the reply is filled with the finding's commits that no earlier round covered (the hashes not in any of its
-# `round N commit:` lines), or with all of them when every one was covered or no round lists any; several read
-# "a and b", "a, b and c". A reply with `{commit}` and no `commit:` is held back. Right after each reply posts, its
+# `posted:`, and a decided status: fixed, won't fix, answered, deferred (`deferred → F<n>[: reason]`) or dismissed.
+# Open, queued and implemented (unverified) findings are held back, with the reason in the dry run. Only the current
+# round is ever posted: earlier rounds of a thread (`round N:` records, kept once the reviewer replied or a commit was
+# added after the reply was posted) are history. A finding reopened by a refresh (`open: reviewer replied …`) is held
+# back until the user has seen the new comments and decided it again. `commit:` holds one hash or an ordered list
+# (`commit: 875a5ac, 1f2e3d4`). `{commit}` in the reply is filled with the finding's commits that no earlier round
+# covered (the hashes not in any of its `round N commit:` lines), or with all of them when every one was covered or no
+# round lists any; several read "a and b", "a, b and c". A reply with `{commit}` and no `commit:` is held back. Right after each reply posts, its
 # URL is written to the finding's `posted:` line in the review file. A "one pending review" error from GitHub (the
 # user has an unsubmitted review on the PR) stops the run.
 #
@@ -174,8 +175,8 @@ else
   headline="HEAD: the PR's head $(short "$remote") isn't in this clone (local HEAD $(short "$head")): pull first"; blocked=1
 fi
 
-# Sort the findings into: to post, held back, waiting for a decision, already posted.
-post_ids="" held="" waiting="" nposted=0 commitlines="" n=0
+# Sort the findings into: to post, held back, already posted.
+post_ids="" held="" nposted=0 commitlines="" n=0
 while IFS= read -r -d "$RS" rec; do
   id=${rec%%"$FS"*}; rest=${rec#*"$FS"}
   by=${rest%%"$FS"*}; rest=${rest#*"$FS"}
@@ -194,10 +195,16 @@ while IFS= read -r -d "$RS" rec; do
       esac
       continue ;;
   esac
+  why=""
   case "$st" in
-    fixed|fixed[:\ ]*|"won't fix"|"won't fix"[:\ ]*|answered|answered[:\ ]*) ;;
-    *) waiting="$waiting${waiting:+, }$id (${st:-no status})"; continue ;;
+    fixed|fixed[:\ ]*|"won't fix"|"won't fix"[:\ ]*|answered|answered[:\ ]*|deferred|deferred[:\ ]*|dismissed|dismissed[:\ ]*) ;;
+    open|open[:\ ]*) why="open, not decided yet" ;;
+    queued|queued[:\ ]*) why="queued, not fixed yet" ;;
+    implemented*) why="implemented (unverified), not fixed until you've checked it" ;;
+    "") why="no status" ;;
+    *) why="status \"$st\" isn't a decision" ;;
   esac
+  [ -z "$why" ] || { held="$held${held:+; }$id: $why"; continue; }
   case "$reply" in *[![:space:]]*) ;; *) held="$held${held:+; }$id: empty reply"; continue ;; esac
   case "$reply" in *"{commit}"*) [ -n "$commit" ] || { held="$held${held:+; }$id: {commit} in the reply but no commit:"; continue; } ;; esac
   kind="" target=""
@@ -252,7 +259,6 @@ while [ $i -le $n ]; do
 done
 [ $n -eq 0 ] || echo
 [ -z "$held" ] || echo "held back: $held"
-[ -z "$waiting" ] || echo "reply waiting for a decision (fixed, won't fix or answered): $waiting"
 [ $nposted -eq 0 ] || echo "already posted: $nposted"
 
 if [ -n "$dry" ]; then
