@@ -58,12 +58,12 @@
 #                            closed) of KEY
 #                            (default: the repo's ticket), with its header line and batch line; with none open, says
 #                            so with the batch and rollup lines. Lowest number first; a review imported from a PR by
-#                            severity (bugs and blockers, rule violations, suggestions and nits, no severity). Findings
-#                            linked by `same as` print together with a group: line. --skip leaves those findings out
-#                            (says so when only they are open). A finding a PR refresh reopened gets a reopened:
-#                            line (with whether the F item it was deferred to is still open). The step-through
-#                            protocol card comes from the PostToolUse hook (hook-post-bash). Step mode only: on a
-#                            review whose header says `mode: focus`, says so and prints no finding
+#                            severity (bugs and blockers, rule violations, suggestions and nits, other severity words
+#                            alphabetically, no severity). Findings linked by `same as` print together with a group:
+#                            line. --skip leaves those findings out (says so when only they are open). A finding a PR
+#                            refresh reopened gets a reopened: line (with whether the F item it was deferred to is still
+#                            open). The step-through protocol card comes from the PostToolUse hook (hook-post-bash).
+#                            Step mode only: on a review whose header says `mode: focus`, says so and prints no finding
 #   review-show [KEY] Rn.m[,Rn.m...]
 #                            read-only, for /devlog:review focus mode: the named findings of one review, whatever
 #                            their status, each with its header line (an open one with its group's other open
@@ -1218,9 +1218,10 @@ review_closed() { section "$1" Reviews | sed -nE 's/^- \[[xX]\][ 	]+R([0-9]+)([ 
 
 # Print the next open finding of FILE (review RID) with its header and batch line; or, with none open, say so with the
 # batch line and ROLLUP. The next one is the lowest-numbered, except in a review imported from a PR (header `source:
-# import (PR #…`), which goes by severity tier (bugs and blockers, rule violations, suggestions and nits, no severity),
-# lowest number first within a tier. Findings linked by `same as R<n>.<m>` in their where: line are one group: the
-# group's open findings are printed together, after the first. SKIP (IDs, space-separated) are left out; when only
+# import (PR #…`), which goes by severity tier (bugs and blockers, rule violations, suggestions and nits, other severity
+# words alphabetically, case-insensitive, then no severity), lowest number first within a tier (and word). Findings
+# linked by `same as R<n>.<m>` in their where: line are one group: the group's open findings are printed together,
+# after the first. SKIP (IDs, space-separated) are left out; when only
 # they are open, says so instead. A finding a PR refresh reopened (`status: open: reviewer replied <date>[ · was
 # <earlier status>]`) gets a `reopened:` line; when it was deferred, saying whether its F item is still open (FOPEN:
 # the open F IDs of ticket.md, space-separated).
@@ -1242,11 +1243,29 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
     function has(l, re) { return l ~ ("(^|[^a-z0-9])(" re ")([^a-z0-9]|$)") }
     function tier(s,   l) {
       l = tolower(s)
-      if (l == "") return 5
+      if (l == "") return 6
       if (has(l, "p0|p1|blocker|blocking|blocks|bug|bugs|logic|syntax|critical|security|high|important|major|error|severe|must")) return 1
       if (has(l, "rule|rules|violation|convention|lint|style|standard|standards|guideline|guidelines")) return 3
       if (has(l, "nit|nits|nitpick|suggestion|suggest|minor|optional|low|p2|p3|question|info|polish|trivial|consider")) return 4
-      return 2
+      return 5
+    }
+    # The sort key of finding i with number n within its tier: tier, then (for a severity word tier() does not
+    # recognise) the alphabetical rank of the word among those of the review (case-insensitive), then n.
+    function sevkey(i, n,   s, t) {
+      s = tolower(trim(sev_of(i))); t = tier(s)
+      if (t == 5 && !ranked) rankwords()
+      return (t * 1000 + (t == 5 ? wrank[s] : 0)) * 1000000 + n
+    }
+    function rankwords(   i, s, nw, j, k) {
+      ranked = 1; nw = 0
+      for (i = 1; i <= nf; i++) {
+        s = tolower(trim(sev_of(i)))
+        if (tier(s) != 5 || (s in seen)) continue
+        seen[s] = 1
+        for (j = nw; j > 0 && ("" w_[j]) > ("" s); j--) w_[j + 1] = w_[j]
+        w_[j + 1] = s; nw++
+      }
+      for (k = 1; k <= nw; k++) wrank[w_[k]] = k
     }
     function attr(w, name,   k, p, j, v) {
       k = split(w, p, " · ")
@@ -1368,7 +1387,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
         }
         n = 0
         for (i = 1; i <= nf; i++) {
-          k = tier(sev_of(i)) * 1000000 + idnum(i)
+          k = sevkey(i, idnum(i))
           for (j = n; j > 0 && ok[j] > k; j--) { ok[j + 1] = ok[j]; oi[j + 1] = oi[j] }
           ok[j + 1] = k; oi[j + 1] = i; n++
           if (isopen(i)) nopen++
@@ -1394,7 +1413,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
         }
         printf "\n"
         printf "%s: %d open of %d finding%s\n", rid, nopen, nf, (nf == 1 ? "" : "s")
-        printf "order: by severity (bugs and blockers, rule violations, suggestions and nits, no severity), then ID number\n"
+        printf "order: by severity (bugs and blockers, rule violations, suggestions and nits, other severities alphabetically, no severity), then ID number\n"
         printf "batch line: %s\n", batchline()
         if (rollup != "") printf "rollup: %s\n", rollup
         exit
@@ -1403,7 +1422,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
         n = 0
         for (i = 1; i <= nf; i++) {
           if (!isopen(i)) continue
-          k = (bysev ? tier(sev_of(i)) * 100000 : 0) + i
+          k = (bysev ? sevkey(i, i) : i)
           for (j = n; j > 0 && ok[j] > k; j--) { ok[j + 1] = ok[j]; oi[j + 1] = oi[j] }
           ok[j + 1] = k; oi[j + 1] = i; n++
         }
@@ -1415,7 +1434,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
         }
         if (n) printf "%s: %d open of %d finding%s\n", rid, n, nf, (nf == 1 ? "" : "s")
         else printf "%s: no open findings (%d finding%s)\n", rid, nf, (nf == 1 ? "" : "s")
-        if (bysev && n) printf "order: by severity (bugs and blockers, rule violations, suggestions and nits, no severity), lowest number first\n"
+        if (bysev && n) printf "order: by severity (bugs and blockers, rule violations, suggestions and nits, other severities alphabetically, no severity), lowest number first\n"
         printf "batch line: %s\n", batchline()
         if (rollup != "") printf "rollup: %s\n", rollup
         exit
@@ -1447,7 +1466,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
         nopen++
         if (index(skip, " " id[i] " ")) { sk = sk (sk == "" ? "" : ", ") id[i]; continue }
         cand[i] = 1
-        key = (bysev ? tier(sev_of(i)) * 100000 : 0) + i
+        key = (bysev ? sevkey(i, i) : i)
         if (best == "" || key < best) { best = key; pick = i }
       }
       if (!pick) {
@@ -1463,7 +1482,7 @@ render_review() { # WHAT FILE RID ROLLUP [SKIP|IDS] [FOPEN]
       for (i = 1; i <= nf; i++) if (i != g && cand[i] && root(i) == g) grp[++n] = i
       printgroup(n)
       if (!cand[g]) printf "linked: same as %s, %s\n", id[g], (st[g] == "" ? "status: unknown" : st[g])
-      if (bysev) printf "order: by severity (bugs and blockers, rule violations, suggestions and nits, no severity), lowest number first\n"
+      if (bysev) printf "order: by severity (bugs and blockers, rule violations, suggestions and nits, other severities alphabetically, no severity), lowest number first\n"
       printf "batch line: %s\n", batchline()
     }
   ' "$2"

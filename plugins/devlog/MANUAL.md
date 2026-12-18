@@ -528,21 +528,21 @@ The file lives in the workspace and syncs with it. `commit:` is the one place de
 `templates/workspace/README.md` ("PR reviews").
 
 **Stepping through.** `/devlog:review` (or `next`) presents one open finding at a time (a PR review by severity: bugs
-and blockers, then rule violations, then suggestions and nits, then findings without a severity; others by number;
-findings linked with `same as` come together, as one decision): a header line (ID, severity, source, `path:line`,
-position), the comment as written (the finding's `problem:` quoted word for word, with a PR thread's later replies,
-then its `fix:` if any, never trimmed), a short plain-words synopsis, enough context to follow it without remembering
-anything (what the code does there, why it matters, a few lines of code when they help), and a recommended resolution
-with a brief reason, worked out from the code. This recommendation is the one place devlog offers an opinion. Last
-comes the batch synopsis: how many findings are queued, which files they touch, a rough size, and any interactions
-between them (same function, order dependence, one fix covering another). The presentation is written out in full,
-not cut down to a sentence or two, and it ends Claude's turn: there's no dialog. You answer in plain words: "accept"
-applies the recommendation, "dismiss" (with a reason if you like) dismisses it, and anything else is read as a
-decision from the table below; a question is answered and the finding waits for your decision. "Stop", or turning to
-something else, stops stepping. Each finding is read fresh with `devlog.sh review-next`, and a hook adds a short
-protocol card to the context with it (the presentation as visible reply text, since Claude's thinking isn't shown to
-you, in full detail, ending the turn), so every finding gets the same treatment however long the review runs. The
-same plain words work by ID at any time, outside stepping:
+and blockers, then rule violations, then suggestions and nits, then any other severity words alphabetically, then
+findings without a severity; others by number; findings linked with `same as` come together, as one decision): a
+header line (ID, severity, source, `path:line`, position), the comment as written (the finding's `problem:` quoted
+word for word, with a PR thread's later replies, then its `fix:` if any, never trimmed), a short plain-words synopsis,
+enough context to follow it without remembering anything (what the code does there, why it matters, a few lines of
+code when they help), and a recommended resolution with a brief reason, worked out from the code. This recommendation
+is the one place devlog offers an opinion. Last comes the batch synopsis: how many findings are queued, which files
+they touch, a rough size, and any interactions between them (same function, order dependence, one fix covering
+another). The presentation is written out in full, not cut down to a sentence or two, and it ends Claude's turn:
+there's no dialog. You answer in plain words: "accept" applies the recommendation, "dismiss" (with a reason if you
+like) dismisses it, and anything else is read as a decision from the table below; a question is answered and the
+finding waits for your decision. "Stop", or turning to something else, stops stepping. Each finding is read fresh with
+`devlog.sh review-next`, and a hook adds a short protocol card to the context with it (the presentation as visible
+reply text, since Claude's thinking isn't shown to you, in full detail, ending the turn), so every finding gets the
+same treatment however long the review runs. The same plain words work by ID at any time, outside stepping:
 
 | You say | Status |
 |---|---|

@@ -415,10 +415,11 @@ ID, or "step mode" to step through them.` and show the findings table as in [gro
 
 Step through the open findings of the current review (or the one named), in `review-next`'s order: present one, end
 the turn, apply the user's answer, then the next. The order is lowest-numbered first, except in a review imported
-from a PR, which goes by severity: bugs and blockers, then rule violations, then suggestions and nits, then findings
-without a severity, lowest number first within each (`review-next` works it out from `severity:` and says so on an
-`order:` line). Findings `dismissed by architect` aren't open, so they're never stepped through unless the user
-reopens one. There is no dialog: never call AskUserQuestion for a finding.
+from a PR, which goes by severity: bugs and blockers, then rule violations, then suggestions and nits, then any other
+severity words alphabetically (case-insensitive), then findings without a severity, lowest number first within each
+(`review-next` works it out from `severity:` and says so on an `order:` line). Findings `dismissed by architect` aren't
+open, so they're never stepped through unless the user reopens one. There is no dialog: never call AskUserQuestion for
+a finding.
 
 **When the run starts on a PR review** (its header's `source:` starts `import (PR #`; the review `review-next` would
 pick, or the one named), [refresh](#refresh) it first, once, then start stepping. Not when the run follows an

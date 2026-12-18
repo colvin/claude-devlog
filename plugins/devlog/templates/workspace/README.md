@@ -376,7 +376,8 @@ when it's still open, queued or implemented (your standing decision); a decided 
 Findings with one root cause are linked, not merged: the later ones end their `where:` line with ` · same as R3.2`,
 naming the group's first finding. Each keeps its own words, `ref:` and reply; the group is stepped through and
 decided together. A PR review is stepped through by severity (bugs and blockers, then rule violations, then
-suggestions and nits, then findings without a severity), lowest number first within each.
+suggestions and nits, then any other severity words alphabetically, then findings without a severity), lowest number
+first within each.
 
 `commit:`, `reply:`, `reply-draft:`, `posted:` and `same as` may change after writing, like `status:`, and a refresh
 or a follow-up round adds rounds; each line appears once it has content (`posted:` may stand empty next to a
